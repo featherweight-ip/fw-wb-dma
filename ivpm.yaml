@@ -1,66 +1,87 @@
+$schema: https://fvutils.github.io/ivpm/ivpm.schema.json
 
-# yaml-language-server: $schema=https://fvutils.github.io/ivpm/ivpm.schema.json
 package:
   name: fw-wb-dma
+  version: "0.1.0"
+  description: >-
+    The OpenCores WISHBONE DMA/Bridge written with fw-hdl, verified side by
+    side against the freecores wb_dma core on the same Wishbone pins.
+  license: Apache-2.0
+  default-dep-set: dev
 
   dep-sets:
-  - name: default-dev
-    deps: 
-    - name: wb_dma
-      url: https://github.com/freecores/wb_dma.git
-      anonymous: true
-    - name: pssc
-      url: https://git.dvkit.org/psstools/pssc.git
-    - name: pssparser
-      url: https://git.dvkit.org/psstools/pssparser.git
-    - name: agent-skills-pss
-      url: https://git.dvkit.org/psstools/agent-skills-pss.git
-    - name: sphinx-pss
-      url: https://git.dvkit.org/psstools/sphinx-pss.git
-
-    - name: peakrdl-pss
-      url: https://git.dvkit.org/psstools/peakrdl-pss.git
-    - name: dv-flow-libproject
-      url: https://git.dvkit.org/dv-flow/dv-flow-libproject.git
-    - name: dv-flow-librdl
-      url: https://git.dvkit.org/dv-flow/dv-flow-librdl.git
+  # What a consumer of the IP needs: fw-hdl, the umbrella that pulls in
+  # fw-hdl-spec (the API), fw-hdl-rt-sv (simulation) and fw-hdl-fe-sv
+  # (elaboration and lowering).
+  - name: use
+    description: fw-hdl and its canonical packages; what a consuming project fetches.
+    deps:
     - name: fw-hdl
       url: https://github.com/featherweight-hdl/fw-hdl.git
-    - name: peakrdl-fw-hdl
-      url: https://git.dvkit.org/featherweight-hdl/peakrdl-fw-hdl.git
-
-    - name: zuspec-be-bc
-      url: https://github.com/zuspec/zuspec-be-bc.git
-
-    - name: zuspec-rt-core
-      url: https://github.com/zuspec/zuspec-rt-core.git
-    - name: zuspec-rt-eng
-      url: https://github.com/zuspec/zuspec-rt-eng.git
-    - name: zuspec-be-sw
-      url: https://github.com/zuspec/zuspec-be-sw.git
+      dep-set: default-dev
+    # The Wishbone protocol kit (owner decision 3): wb_proto_if, the
+    # transactors and, on fw-hdl, the bundle/initiator/target components the
+    # DMA's ports are built from. `use` is its fw-hdl layer.
     - name: fw-proto-wb
       url: https://github.com/featherweight-ip/fw-proto-wb.git
+      dep-set: use
 
-    - name: fw-proto-gpio
-      url: https://github.com/featherweight-ip/fw-proto-gpio.git
-    - name: fwvip-gpio
-      url: https://github.com/featherweight-vip/fwvip-gpio.git
+  # Building, verifying, lowering and synthesizing the IP, against the
+  # reference core.
+  - name: dev
+    description: The use set plus the reference, the flow and tools.
+    uses: [use]
+    deps:
+    - name: fw-hdl
+      url: https://github.com/featherweight-hdl/fw-hdl.git
+      dep-set: default-dev
 
+    # Reference
+    - name: wb_dma
+      description: freecores/wb_dma, the reference core (rtl/verilog) and its bench (bench/verilog).
+      doc: |
+        Pinned to a commit: the repository has no tags, and this is its last
+        commit (2002-02-01). src/ref/flow.yaml compiles rtl/verilog in place.
+      url: https://github.com/freecores/wb_dma.git
+      commit: 56126339e2cef66c8769c3f8516ba7222063e851
+      cache: true
+
+    # Flow
     - name: dv-flow-mgr
       url: https://github.com/dv-flow/dv-flow-mgr.git
+      dep-set: default-dev
+    - name: dv-flow-libproject
+      url: https://github.com/dv-flow/dv-flow-libproject.git
+      dep-set: default-dev
     - name: dv-flow-libhdlsim
       url: https://github.com/dv-flow/dv-flow-libhdlsim.git
-    - name: dv-flow-libformal
-      url: https://github.com/dv-flow/dv-flow-libformal.git
-    - name: dv-flow-libpss
-      url: https://github.com/dv-flow/dv-flow-libpss.git
+      dep-set: default-dev
+    - name: dv-flow-libhdltest
+      url: https://github.com/dv-flow/dv-flow-libhdltest.git
+      dep-set: default-dev
+    - name: dv-flow-libhdllint
+      url: https://github.com/dv-flow/dv-flow-libhdllint.git
+      dep-set: default-dev
+    - name: dv-flow-libsynth
+      url: https://github.com/dv-flow/dv-flow-libsynth.git
+      dep-set: default-dev
+    # ASIC measurement: ORFS flow, openroad-bin and the QoR compare task.
+    # A git checkout, edited in packages/.
+    - name: dv-flow-liborfs
+      url: https://github.com/dv-flow/dv-flow-liborfs.git
+      dep-set: default-dev
+    # sky130 PDK data (sky130hd cells + sky130ram macros) from the edapack
+    # openroad-bin release; orfs.sky130hd.Platform defaults to
+    # ${IVPM_PACKAGES}/openroad-pdk-sky130.
+    - name: openroad-pdk-sky130
+      url: https://github.com/EDAPack/openroad-bin
+      src: gh-rls
+      file: openroad-pdk-sky130.tar.gz
+      dep-set: default-dev
+      cache: true
+      prerelease: true
 
-    - name: fwvip-wb
-      url: https://github.com/featherweight-vip/fwvip-wb.git
-
-    - name: agent-skills-systemrdl
-      url: https://git.dvkit.org/fvutils/agent-skills-systemrdl.git
-
+    # Tools
     - name: verilator
       src: gh-rls
       url: https://github.com/edapack/verilator-bin
@@ -69,16 +90,8 @@ package:
       src: gh-rls
       url: https://github.com/edapack/yosys-bin
       cache: true
-    # Documentation build (Sphinx) — used by the docs CI workflow. 'sphinx'
-    # itself is pulled in transitively via dv-flow-mgr; these are the extras the
-    # fw-proto-wb docs need.
-    - name: myst-parser
-      src: pypi
-    - name: furo
-      src: pypi
-    - name: sphinx-copybutton
-      src: pypi
-#      src: ivpm.yaml
-#      url: https://github.com/edapack
-#      dep-sets:
-#      - verilator
+      dep-set: default
+    - name: nextpnr
+      src: gh-rls
+      url: https://github.com/edapack/nextpnr-bin
+      cache: true

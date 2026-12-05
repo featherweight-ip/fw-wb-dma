@@ -1,0 +1,58 @@
+# yaml-language-server: $schema=https://dv-flow.github.io/flow.dv.schema.json
+#
+# sky130hd rows (W6; copied from fw-des syn/sky130): each row goes through
+# Sv2v (sv2v.py: one Verilog file; yosys's reader rejects SV packages),
+# dv-flow-liborfs's orfs.Synth (ORFS scripts, yosys + abc at the row's clock)
+# and orfs.SynthReport (OpenSTA on the synthesized netlist; tier A, no
+# placement), which writes qor.json. Corner tt_025C_1v80. One SDC for all rows
+# (constraint.sdc: period from clock_period_ps, 20% I/O delays).
+# Each row's top is a wrapper at the reference bench's parameters
+# (wb_dma_syn_ref.sv, wb_dma_syn_rtl.sv; pins in wb_dma_syn_ports.svh).
+#   dfm run sky130-ref-report                ref (wb_dma_top) qor.json
+#   dfm run -j 8 -c use-fw-hdl syn-sky130    ref and rtl -> orfs.Compare (rtl.yaml)
+fragment:
+  tasks:
+  - name: Sv2v
+    desc: One Verilog file from a row's SV sources (sv2v.py)
+    consumes:
+    - filetype: verilogSource
+    - filetype: systemVerilogSource
+    passthrough: none
+    with:
+      top:
+        type: str
+        value: ""
+    shell: pytask
+    run: sv2v.py::Sv2v
+
+  - name: sky130-pdk
+    uses: orfs.sky130hd.Platform
+
+  - name: sky130-sdc
+    uses: std.FileSet
+    with:
+      type: sdc
+      include: constraint.sdc
+
+  # Row ref: freecores wb_dma_top, 4 channels.
+  - name: sky130-ref-src
+    uses: std.FileSet
+    needs: [ref]
+    with:
+      type: systemVerilogSource
+      include: [wb_dma_syn_ref.sv]
+      incdirs: [.]
+  - name: sky130-ref-v
+    uses: Sv2v
+    needs: [sky130-ref-src]
+    with: {top: wb_dma_syn_ref}
+  - name: sky130-ref-design
+    uses: orfs.DesignConfig
+    needs: [sky130-ref-v, sky130-sdc]
+    with: {design_name: wb_dma_syn_ref, design_nickname: ref, clock_period_ps: 10000}
+  - name: sky130-ref-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-ref-design]
+  - name: sky130-ref-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-ref-design, sky130-ref-synth]

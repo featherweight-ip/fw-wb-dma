@@ -1,0 +1,53 @@
+# E3 (W4c): wb_dma_top and fw_wb_dma_top run the same DMA programs side by
+# side; per-port access streams, memories, readbacks and interrupt levels are
+# compared (wb_dma_eq_tb.sv). Loaded only by the use-fw-hdl config.
+#
+#   dfm run -c use-fw-hdl eq
+fragment:
+  tasks:
+  - name: eq-tb
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [wb_dma_eq_tb.sv]
+  - name: eq-img
+    uses: hdlsim.vlt.SimImage
+    needs: [ref, spl-rtl, eq-tb]
+    with:
+      top: [wb_dma_eq_tb]
+      compargs: [+1364-2001ext+v, --no-assert]
+      timing: true
+  - name: eq-run
+    uses: hdlsim.vlt.SimRun
+    needs: [eq-img]
+  - name: eq-check
+    uses: hdlsim.SimCheck
+    needs: [eq-run]
+    with: {name: eq}
+
+  - root: eq
+    passthrough: all
+    consumes: none
+    needs: [eq-check]
+
+  # W5c2: the same bench with the lowered RTL (src/rtl, fw_wb_dma_rtl_top) in
+  # place of fw_wb_dma_top.  dfm run -c use-fw-hdl rtl-eq
+  - name: rtl-eq-img
+    uses: hdlsim.vlt.SimImage
+    needs: [ref, wb-dma-pkg, rtl, rtl-wrap, eq-tb]
+    with:
+      top: [wb_dma_eq_tb]
+      compargs: [+1364-2001ext+v, --no-assert, +define+EQ_RTL]
+      timing: true
+  - name: rtl-eq-run
+    uses: hdlsim.vlt.SimRun
+    needs: [rtl-eq-img]
+  - name: rtl-eq-check
+    uses: hdlsim.SimCheck
+    needs: [rtl-eq-run]
+    with: {name: rtl-eq}
+
+  - root: rtl-eq
+    passthrough: all
+    consumes: none
+    needs: [rtl-eq-check]

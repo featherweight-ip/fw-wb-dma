@@ -1,0 +1,25 @@
+# Reference: freecores/wb_dma, fetched by ivpm (packages/wb_dma, pinned in
+# ivpm.yaml) and compiled in place from rtl/verilog. UPSTREAM.md (W1) records
+# the commit, the license and the Verilator flags the core needs; an image
+# that compiles `ref` passes them as compargs:
+#   +1364-2001ext+v   the core uses `int` as a port name
+#   --no-assert       its parallel_case/full_case pragmas fire at t=0
+fragment:
+  tasks:
+  - export: ref
+    uses: std.FileSet
+    with:
+      type: verilogSource
+      base: "${{ env.IVPM_PACKAGES }}/wb_dma/rtl/verilog"
+      include: ["wb_dma_*.v"]
+      exclude: [wb_dma_defines.v]
+      incdirs: [.]
+
+  # Shared types (W3a): register map, CSR/SZ/DESC/SWPTR layouts and the
+  # in-memory descriptor as packed structs. Plain SV; fw_wb_dma_spl_pkg and
+  # the benches import it.
+  - export: wb-dma-pkg
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [wb_dma_pkg.sv]

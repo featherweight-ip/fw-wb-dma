@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=https://dv-flow.github.io/flow.dv.schema.json
+#
+# sky130hd row rtl (W6) and the ref/rtl comparison. Loaded only under
+# `-c use-fw-hdl` (the root's config), because the lowered RTL (src/rtl) is.
+# Tasks Sv2v, sky130-pdk, sky130-sdc and row ref are in flow.yaml.
+#   dfm run -j 8 -c use-fw-hdl syn-sky130   -> rundir/org.fwip.wb_dma.syn-sky130/compare.{md,csv,json}
+fragment:
+  tasks:
+  # Row rtl: fw_wb_dma_lowered (rtl-emit) on wb_dma_top's pins.
+  - name: sky130-rtl-src
+    uses: std.FileSet
+    needs: [rtl-wrap]
+    with:
+      type: systemVerilogSource
+      include: [wb_dma_syn_rtl.sv]
+      incdirs: [.]
+  - name: sky130-rtl-v
+    uses: Sv2v
+    needs: [sky130-rtl-src]
+    with: {top: wb_dma_syn_rtl}
+  - name: sky130-rtl-design
+    uses: orfs.DesignConfig
+    needs: [sky130-rtl-v, sky130-sdc]
+    with: {design_name: wb_dma_syn_rtl, design_nickname: rtl, clock_period_ps: 10000}
+  - name: sky130-rtl-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-rtl-design]
+  - name: sky130-rtl-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-rtl-design, sky130-rtl-synth]
+
+  # cycles_per_block: cycles per word in software DMA, zero-wait memories
+  # (tests/ref/README.md: 2; the rtl row is pin-for-pin equal, rtl-smoke).
+  - name: syn-sky130
+    uses: orfs.Compare
+    needs: [sky130-ref-report, sky130-rtl-report]
+    with:
+      rows:
+      - {task: sky130-ref-report, name: ref, role: reference, cycles_per_block: 2}
+      - {task: sky130-rtl-report, name: rtl, cycles_per_block: 2}

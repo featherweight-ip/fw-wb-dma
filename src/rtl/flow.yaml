@@ -1,16 +1,60 @@
-# yaml-language-server: $schema=https://dv-flow.github.io/flow.dv.schema.json
+# The `rtl` view (W5): the fw-hdl DMA lowered to RTL. fw-hdl-fe-sv elaborates
+# the lowering top fw_wb_dma_rtl_c (fw_wb_dma_rtl_pkg.sv) with `lower` and
+# `lower_run`, and emits it as module fw_wb_dma_lowered (fw-des's src/rtl).
 fragment:
-  # OpenCores WISHBONE DMA/Bridge RTL (the reference design the SPL model mirrors).
-  # These are the freecores/wb_dma Verilog sources; every module `include`s
-  # wb_dma_defines.v, so the source directory itself is an incdir. This FileSet is
-  # the DUT for the RTL signal-level UVM path (same env + tests as TLM / SPL-wb).
   tasks:
-  - export: rtl
+  # The packages for the front end (src/ref, src/spl and fw-proto-wb compile
+  # them for simulation).
+  - name: rtl-pkg-src
     uses: std.FileSet
     with:
+      type: fwHdlSource
+      base: ../ref
+      include: [wb_dma_pkg.sv]
+  - name: rtl-wb-src
+    uses: std.FileSet
+    needs: [rtl-pkg-src]
+    with:
+      type: fwHdlSource
+      base: ../../packages/fw-proto-wb/src
+      include: [fw_proto_wb_pkg.sv, fw_proto_wb_spl_pkg.sv]
+      incdirs: [.]
+  - name: rtl-spl-src
+    uses: std.FileSet
+    needs: [rtl-wb-src]
+    with:
+      type: fwHdlSource
+      base: ../spl
+      include: [fw_wb_dma_spl_pkg.sv]
+      incdirs: [.]
+      # Register state for the 4 configured channels only (fw_wb_dma_bridge.svh;
+      # 31 makes synthesis run out of memory). Must exceed every enabled channel
+      # in fw_wb_dma_rtl_pkg.sv's ch_conf.
+      defines: [WBD_NCH=4]
+
+  - name: rtl-top
+    uses: std.FileSet
+    needs: [rtl-spl-src]
+    with:
+      type: fwHdlSource
+      include: [fw_wb_dma_rtl_pkg.sv]
+  - name: rtl-elab
+    uses: fw.hdl.fe.sv.Elaborate
+    needs: [rtl-top]
+    with: {top: "fw_wb_dma_rtl_pkg::fw_wb_dma_rtl_c", lower: true, lower_run: true}
+  - name: rtl-emit
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [rtl-elab]
+    with: {top_module: fw_wb_dma_lowered}
+
+  - export: rtl
+    uses: std.FileSet
+    needs: [rtl-emit]
+
+  # fw_wb_dma_lowered on fw_wb_dma_top's pins, for benches (tests/eq rtl-eq).
+  - export: rtl-wrap
+    uses: std.FileSet
+    needs: [rtl]
+    with:
       type: systemVerilogSource
-      base: "${{ env.IVPM_PACKAGES }}/wb_dma/rtl/verilog"
-      incdirs:
-      - .
-      include:
-      - "*.v"
+      include: [fw_wb_dma_rtl_top.sv]

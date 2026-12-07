@@ -229,3 +229,11 @@ ci-reports/
 .cursor/
 # packages may be a symlink to another checkout's packages/ (no network)
 /packages
+# IVPM output, anchored too: packages may be a symlink to another checkout's
+/packages
+# build/sim/synthesis logs (large; regenerable)
+/logs/
+/*.log
+# separate git checkouts of the agent skills
+/agent-skills-fw-hdl/
+/agent-skills-fw-ip/

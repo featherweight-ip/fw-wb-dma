@@ -1,0 +1,80 @@
+# The fw-hdl wb_dma (docs/onboarding/hw-architecture.md), lowered to Verilog.
+#
+#   dfm run fw-emit     wb_dma_fw_pkg.sv elaborated and emitted as
+#                       wb_dma_fw_core (rundir/org.fwip.wb_dma.fw-emit/)
+#   fw                  the `fw` view: the emitted core plus wb_dma_fw.v, the
+#                       shell with wb_dma_top's parameters and pins
+#   fw-ov4-emit, fw-ov4 the same for the overlap4 shape (wb_dma_top_ov4_c:
+#                       reader, writer, 4-word buffer); same module names
+fragment:
+  tasks:
+  - name: fw-src
+    uses: std.FileSet
+    with:
+      type: fwHdlSource
+      include: [wb_dma_fw_pkg.sv]
+      # the kit's Wishbone layer (wb_fw_hdl.svh, wb_proto_if.svh)
+      incdirs: [../../packages/fw-proto-wb/src]
+
+  - name: fw-elab
+    uses: fw.hdl.fe.sv.Elaborate
+    needs: [fw-src]
+    with:
+      top: "wb_dma_fw_pkg::wb_dma_top_c"
+      lower: true
+      lower_run: true
+
+  - root: fw-emit
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [fw-elab]
+    with:
+      top_module: wb_dma_fw_core
+
+  - name: fw-shell
+    uses: std.FileSet
+    with:
+      type: verilogSource
+      include: [wb_dma_fw.v]
+
+  - export: fw
+    uses: std.Null
+    needs: [fw-emit, fw-shell]
+
+  # overlap4 shape (B8); an image compiles fw or fw-ov4, never both
+  - name: fw-ov4-elab
+    uses: fw.hdl.fe.sv.Elaborate
+    needs: [fw-src]
+    with:
+      top: "wb_dma_fw_pkg::wb_dma_top_ov4_c"
+      lower: true
+      lower_run: true
+
+  - root: fw-ov4-emit
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [fw-ov4-elab]
+    with:
+      top_module: wb_dma_fw_core
+
+  - export: fw-ov4
+    uses: std.Null
+    needs: [fw-ov4-emit, fw-shell]
+
+
+  # fast shape (B8.4): overlap, BUF_DEPTH=8, PT_REG=1
+  - name: fw-fast-elab
+    uses: fw.hdl.fe.sv.Elaborate
+    needs: [fw-src]
+    with:
+      top: "wb_dma_fw_pkg::wb_dma_top_fast_c"
+      lower: true
+      lower_run: true
+
+  - root: fw-fast-emit
+    uses: fw.hdl.fe.sv.EmitSV
+    needs: [fw-fast-elab]
+    with:
+      top_module: wb_dma_fw_core
+
+  - export: fw-fast
+    uses: std.Null
+    needs: [fw-fast-emit, fw-shell]

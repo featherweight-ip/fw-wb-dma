@@ -1,0 +1,804 @@
+# The Phase A bench (tests/ref) on the fw-hdl wb_dma (`fw` view, src/fw):
+# the same tests, scoreboard and monitors, built with
+# +define+WB_DMA_DUT=wb_dma_fw.
+#
+#   dfm run -j 2 fw-b1  increment I1: pass-through (B32) and rty forwarding
+#                       (B33), each plain and with random waits (-w)
+#   dfm run -j 2 fw-b2  increment I2: absent channels (B30) and WB1 register
+#                       range (B18); reg_rw_all and desc_rb need the engine (B3/B6)
+#   dfm run -j 2 fw-b3  increment I3 so far: channel 0 software copies (B06 sw_dma1/2,
+#                       B25 am_wrap) and reg_rw_all
+#   dfm run -j 2 fw-b4  increment I4 so far: several channels share the engine
+#                       (int_masks, sw_copy_rand, fifo_periph) and take turns per
+#                       chunk (progress_rb, arb_chunk) and pause (pause_resume)
+#   dfm run -j 2 fw-b5  increment I5 so far: hardware handshake (hw_dma1, int_chunk,
+#                       fx_selftest) and ARS reload (sw_ars)
+#   dfm run -j 2 fw-b6  increment I6: descriptor lists (sw_ext_desc1, desc_rb,
+#                       desc_csr_read, desc_chain_rand, hw_nd_noreq) and size
+#                       write-back (hw_dma2, hw_dma3, hw_dma4)
+#   dfm run -j 2 fw-b7  increment I7: bus errors on read/write and either bus
+#                       (err_bus_*), ERR read-to-clear (err_clear), re-enable after
+#                       an error (err_reenable) and STOP mid-transfer (stop_busy)
+fragment:
+  tasks:
+  - name: fw-bench-img
+    uses: hdlsim.vlt.SimImage
+    needs: [ref, fw, ref-bench-models, ref-bench-tb]
+    with:
+      top: [wb_dma_ref_tb]
+      compargs: [+1364-2001ext+v, --no-assert]
+      defines: [WB_DMA_DUT=wb_dma_fw]
+      timing: true
+
+  # the overlap4 shape on the same bench
+  - name: fw-ov4-bench-img
+    uses: hdlsim.vlt.SimImage
+    needs: [ref, fw-ov4, ref-bench-models, ref-bench-tb]
+    with:
+      top: [wb_dma_ref_tb]
+      compargs: [+1364-2001ext+v, --no-assert]
+      defines: [WB_DMA_DUT=wb_dma_fw]
+      timing: true
+
+  # the fast shape on the same bench
+  - name: fw-fast-bench-img
+    uses: hdlsim.vlt.SimImage
+    needs: [ref, fw-fast, ref-bench-models, ref-bench-tb]
+    with:
+      top: [wb_dma_ref_tb]
+      compargs: [+1364-2001ext+v, --no-assert]
+      defines: [WB_DMA_DUT=wb_dma_fw]
+      timing: true
+
+  - name: fw-pt10-rd-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=pt10_rd]
+  - name: fw-pt10-rd
+    uses: hdlsim.SimCheck
+    needs: [fw-pt10-rd-run]
+    with: {name: fw-pt10-rd}
+
+  - name: fw-pt10-rd-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=pt10_rd, waits=15]
+  - name: fw-pt10-rd-w
+    uses: hdlsim.SimCheck
+    needs: [fw-pt10-rd-w-run]
+    with: {name: fw-pt10-rd-w}
+
+  - name: fw-pt01-wr-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=pt01_wr]
+  - name: fw-pt01-wr
+    uses: hdlsim.SimCheck
+    needs: [fw-pt01-wr-run]
+    with: {name: fw-pt01-wr}
+
+  - name: fw-pt01-wr-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=pt01_wr, waits=15]
+  - name: fw-pt01-wr-w
+    uses: hdlsim.SimCheck
+    needs: [fw-pt01-wr-w-run]
+    with: {name: fw-pt01-wr-w}
+
+  - name: fw-pt01-rd-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=pt01_rd]
+  - name: fw-pt01-rd
+    uses: hdlsim.SimCheck
+    needs: [fw-pt01-rd-run]
+    with: {name: fw-pt01-rd}
+
+  - name: fw-pt01-rd-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=pt01_rd, waits=15]
+  - name: fw-pt01-rd-w
+    uses: hdlsim.SimCheck
+    needs: [fw-pt01-rd-w-run]
+    with: {name: fw-pt01-rd-w}
+
+  - name: fw-pt10-wr-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=pt10_wr]
+  - name: fw-pt10-wr
+    uses: hdlsim.SimCheck
+    needs: [fw-pt10-wr-run]
+    with: {name: fw-pt10-wr}
+
+  - name: fw-pt10-wr-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=pt10_wr, waits=15]
+  - name: fw-pt10-wr-w
+    uses: hdlsim.SimCheck
+    needs: [fw-pt10-wr-w-run]
+    with: {name: fw-pt10-wr-w}
+
+  - name: fw-pt-rty-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=pt_rty]
+  - name: fw-pt-rty
+    uses: hdlsim.SimCheck
+    needs: [fw-pt-rty-run]
+    with: {name: fw-pt-rty}
+
+  - name: fw-pt-rty-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=pt_rty, waits=15]
+  - name: fw-pt-rty-w
+    uses: hdlsim.SimCheck
+    needs: [fw-pt-rty-w-run]
+    with: {name: fw-pt-rty-w}
+
+  - name: fw-reg-absent-ch-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=reg_absent_ch]
+  - name: fw-reg-absent-ch
+    uses: hdlsim.SimCheck
+    needs: [fw-reg-absent-ch-run]
+    with: {name: fw-reg-absent-ch}
+
+  - name: fw-reg-absent-ch-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=reg_absent_ch, waits=15]
+  - name: fw-reg-absent-ch-w
+    uses: hdlsim.SimCheck
+    needs: [fw-reg-absent-ch-w-run]
+    with: {name: fw-reg-absent-ch-w}
+
+  - name: fw-wb1-reg-range-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=wb1_reg_range]
+  - name: fw-wb1-reg-range
+    uses: hdlsim.SimCheck
+    needs: [fw-wb1-reg-range-run]
+    with: {name: fw-wb1-reg-range}
+
+  - name: fw-wb1-reg-range-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=wb1_reg_range, waits=15]
+  - name: fw-wb1-reg-range-w
+    uses: hdlsim.SimCheck
+    needs: [fw-wb1-reg-range-w-run]
+    with: {name: fw-wb1-reg-range-w}
+
+  - name: fw-sw-dma1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=sw_dma1, quick=2]
+  - name: fw-sw-dma1
+    uses: hdlsim.SimCheck
+    needs: [fw-sw-dma1-run]
+    with: {name: fw-sw-dma1}
+
+  - name: fw-sw-dma1-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=sw_dma1, quick=2, waits=15]
+  - name: fw-sw-dma1-w
+    uses: hdlsim.SimCheck
+    needs: [fw-sw-dma1-w-run]
+    with: {name: fw-sw-dma1-w}
+
+  - name: fw-sw-dma2-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=sw_dma2, quick=2]
+  - name: fw-sw-dma2
+    uses: hdlsim.SimCheck
+    needs: [fw-sw-dma2-run]
+    with: {name: fw-sw-dma2}
+
+  - name: fw-sw-dma2-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=sw_dma2, quick=2, waits=15]
+  - name: fw-sw-dma2-w
+    uses: hdlsim.SimCheck
+    needs: [fw-sw-dma2-w-run]
+    with: {name: fw-sw-dma2-w}
+
+  - name: fw-am-wrap-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=am_wrap]
+  - name: fw-am-wrap
+    uses: hdlsim.SimCheck
+    needs: [fw-am-wrap-run]
+    with: {name: fw-am-wrap}
+
+  - name: fw-am-wrap-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=am_wrap, waits=15]
+  - name: fw-am-wrap-w
+    uses: hdlsim.SimCheck
+    needs: [fw-am-wrap-w-run]
+    with: {name: fw-am-wrap-w}
+
+  - root: fw-b1
+    uses: std.Null
+    needs: [fw-pt10-rd, fw-pt10-rd-w, fw-pt01-wr, fw-pt01-wr-w, fw-pt01-rd, fw-pt01-rd-w, fw-pt10-wr, fw-pt10-wr-w, fw-pt-rty, fw-pt-rty-w]
+
+  - name: fw-reg-rw-all-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=reg_rw_all, quick=2]
+  - name: fw-reg-rw-all
+    uses: hdlsim.SimCheck
+    needs: [fw-reg-rw-all-run]
+    with: {name: fw-reg-rw-all}
+
+  - name: fw-reg-rw-all-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=reg_rw_all, quick=2, waits=15]
+  - name: fw-reg-rw-all-w
+    uses: hdlsim.SimCheck
+    needs: [fw-reg-rw-all-w-run]
+    with: {name: fw-reg-rw-all-w}
+
+  - name: fw-int-masks-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=int_masks]
+  - name: fw-int-masks
+    uses: hdlsim.SimCheck
+    needs: [fw-int-masks-run]
+    with: {name: fw-int-masks}
+
+  - name: fw-int-masks-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=int_masks, waits=15]
+  - name: fw-int-masks-w
+    uses: hdlsim.SimCheck
+    needs: [fw-int-masks-w-run]
+    with: {name: fw-int-masks-w}
+
+  - name: fw-pause-resume-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=pause_resume]
+  - name: fw-pause-resume
+    uses: hdlsim.SimCheck
+    needs: [fw-pause-resume-run]
+    with: {name: fw-pause-resume}
+
+  - name: fw-pause-resume-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=pause_resume, waits=15]
+  - name: fw-pause-resume-w
+    uses: hdlsim.SimCheck
+    needs: [fw-pause-resume-w-run]
+    with: {name: fw-pause-resume-w}
+
+  - name: fw-hw-dma1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=hw_dma1, quick=1]
+  - name: fw-hw-dma1
+    uses: hdlsim.SimCheck
+    needs: [fw-hw-dma1-run]
+    with: {name: fw-hw-dma1}
+
+  - name: fw-hw-dma1-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=hw_dma1, quick=1, waits=15]
+  - name: fw-hw-dma1-w
+    uses: hdlsim.SimCheck
+    needs: [fw-hw-dma1-w-run]
+    with: {name: fw-hw-dma1-w}
+
+  - name: fw-int-chunk-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=int_chunk]
+  - name: fw-int-chunk
+    uses: hdlsim.SimCheck
+    needs: [fw-int-chunk-run]
+    with: {name: fw-int-chunk}
+
+  - name: fw-int-chunk-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=int_chunk, waits=15]
+  - name: fw-int-chunk-w
+    uses: hdlsim.SimCheck
+    needs: [fw-int-chunk-w-run]
+    with: {name: fw-int-chunk-w}
+
+  - name: fw-fx-selftest-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=fx_selftest]
+  - name: fw-fx-selftest
+    uses: hdlsim.SimCheck
+    needs: [fw-fx-selftest-run]
+    with: {name: fw-fx-selftest}
+
+  - name: fw-fx-selftest-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=fx_selftest, waits=15]
+  - name: fw-fx-selftest-w
+    uses: hdlsim.SimCheck
+    needs: [fw-fx-selftest-w-run]
+    with: {name: fw-fx-selftest-w}
+
+  - name: fw-sw-ars-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=sw_ars, quick=0]
+  - name: fw-sw-ars
+    uses: hdlsim.SimCheck
+    needs: [fw-sw-ars-run]
+    with: {name: fw-sw-ars}
+
+  - name: fw-sw-ars-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=sw_ars, quick=0, waits=15]
+  - name: fw-sw-ars-w
+    uses: hdlsim.SimCheck
+    needs: [fw-sw-ars-w-run]
+    with: {name: fw-sw-ars-w}
+
+  - name: fw-progress-rb-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=progress_rb]
+  - name: fw-progress-rb
+    uses: hdlsim.SimCheck
+    needs: [fw-progress-rb-run]
+    with: {name: fw-progress-rb}
+
+  - name: fw-progress-rb-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=progress_rb, waits=15]
+  - name: fw-progress-rb-w
+    uses: hdlsim.SimCheck
+    needs: [fw-progress-rb-w-run]
+    with: {name: fw-progress-rb-w}
+
+  - name: fw-arb-chunk-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=arb_chunk]
+  - name: fw-arb-chunk
+    uses: hdlsim.SimCheck
+    needs: [fw-arb-chunk-run]
+    with: {name: fw-arb-chunk}
+
+  - name: fw-arb-chunk-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=arb_chunk, waits=15]
+  - name: fw-arb-chunk-w
+    uses: hdlsim.SimCheck
+    needs: [fw-arb-chunk-w-run]
+    with: {name: fw-arb-chunk-w}
+
+  - name: fw-sw-copy-rand-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=sw_copy_rand]
+  - name: fw-sw-copy-rand
+    uses: hdlsim.SimCheck
+    needs: [fw-sw-copy-rand-run]
+    with: {name: fw-sw-copy-rand}
+
+  - name: fw-sw-copy-rand-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=sw_copy_rand, waits=15]
+  - name: fw-sw-copy-rand-w
+    uses: hdlsim.SimCheck
+    needs: [fw-sw-copy-rand-w-run]
+    with: {name: fw-sw-copy-rand-w}
+
+  - name: fw-fifo-periph-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=fifo_periph]
+  - name: fw-fifo-periph
+    uses: hdlsim.SimCheck
+    needs: [fw-fifo-periph-run]
+    with: {name: fw-fifo-periph}
+
+  - name: fw-fifo-periph-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=fifo_periph, waits=15]
+  - name: fw-fifo-periph-w
+    uses: hdlsim.SimCheck
+    needs: [fw-fifo-periph-w-run]
+    with: {name: fw-fifo-periph-w}
+
+  - root: fw-b2
+    uses: std.Null
+    needs: [fw-reg-absent-ch, fw-reg-absent-ch-w, fw-wb1-reg-range, fw-wb1-reg-range-w]
+
+  - name: fw-sw-ext-desc1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=sw_ext_desc1, quick=1]
+  - name: fw-sw-ext-desc1
+    uses: hdlsim.SimCheck
+    needs: [fw-sw-ext-desc1-run]
+    with: {name: fw-sw-ext-desc1}
+
+  - name: fw-sw-ext-desc1-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=sw_ext_desc1, quick=1, waits=15]
+  - name: fw-sw-ext-desc1-w
+    uses: hdlsim.SimCheck
+    needs: [fw-sw-ext-desc1-w-run]
+    with: {name: fw-sw-ext-desc1-w}
+
+  - name: fw-desc-rb-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=desc_rb]
+  - name: fw-desc-rb
+    uses: hdlsim.SimCheck
+    needs: [fw-desc-rb-run]
+    with: {name: fw-desc-rb}
+
+  - name: fw-desc-rb-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=desc_rb, waits=15]
+  - name: fw-desc-rb-w
+    uses: hdlsim.SimCheck
+    needs: [fw-desc-rb-w-run]
+    with: {name: fw-desc-rb-w}
+
+  - name: fw-desc-csr-read-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=desc_csr_read]
+  - name: fw-desc-csr-read
+    uses: hdlsim.SimCheck
+    needs: [fw-desc-csr-read-run]
+    with: {name: fw-desc-csr-read}
+
+  - name: fw-desc-csr-read-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=desc_csr_read, waits=15]
+  - name: fw-desc-csr-read-w
+    uses: hdlsim.SimCheck
+    needs: [fw-desc-csr-read-w-run]
+    with: {name: fw-desc-csr-read-w}
+
+  - name: fw-desc-chain-rand-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=desc_chain_rand]
+  - name: fw-desc-chain-rand
+    uses: hdlsim.SimCheck
+    needs: [fw-desc-chain-rand-run]
+    with: {name: fw-desc-chain-rand}
+
+  - name: fw-desc-chain-rand-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=desc_chain_rand, waits=15]
+  - name: fw-desc-chain-rand-w
+    uses: hdlsim.SimCheck
+    needs: [fw-desc-chain-rand-w-run]
+    with: {name: fw-desc-chain-rand-w}
+
+  - name: fw-hw-nd-noreq-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=hw_nd_noreq]
+  - name: fw-hw-nd-noreq
+    uses: hdlsim.SimCheck
+    needs: [fw-hw-nd-noreq-run]
+    with: {name: fw-hw-nd-noreq}
+
+  - name: fw-hw-nd-noreq-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=hw_nd_noreq, waits=15]
+  - name: fw-hw-nd-noreq-w
+    uses: hdlsim.SimCheck
+    needs: [fw-hw-nd-noreq-w-run]
+    with: {name: fw-hw-nd-noreq-w}
+
+  - name: fw-hw-dma2-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=hw_dma2, quick=2]
+  - name: fw-hw-dma2
+    uses: hdlsim.SimCheck
+    needs: [fw-hw-dma2-run]
+    with: {name: fw-hw-dma2}
+
+  - name: fw-hw-dma2-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=hw_dma2, quick=2, waits=15]
+  - name: fw-hw-dma2-w
+    uses: hdlsim.SimCheck
+    needs: [fw-hw-dma2-w-run]
+    with: {name: fw-hw-dma2-w}
+
+  - name: fw-hw-dma3-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=hw_dma3, quick=2]
+  - name: fw-hw-dma3
+    uses: hdlsim.SimCheck
+    needs: [fw-hw-dma3-run]
+    with: {name: fw-hw-dma3}
+
+  - name: fw-hw-dma3-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=hw_dma3, quick=2, waits=15]
+  - name: fw-hw-dma3-w
+    uses: hdlsim.SimCheck
+    needs: [fw-hw-dma3-w-run]
+    with: {name: fw-hw-dma3-w}
+
+  - name: fw-hw-dma4-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=hw_dma4, quick=2]
+  - name: fw-hw-dma4
+    uses: hdlsim.SimCheck
+    needs: [fw-hw-dma4-run]
+    with: {name: fw-hw-dma4}
+
+  - name: fw-hw-dma4-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=hw_dma4, quick=2, waits=15]
+  - name: fw-hw-dma4-w
+    uses: hdlsim.SimCheck
+    needs: [fw-hw-dma4-w-run]
+    with: {name: fw-hw-dma4-w}
+
+  - name: fw-err-bus-rd-if0-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=err_bus_rd_if0]
+  - name: fw-err-bus-rd-if0
+    uses: hdlsim.SimCheck
+    needs: [fw-err-bus-rd-if0-run]
+    with: {name: fw-err-bus-rd-if0}
+
+  - name: fw-err-bus-rd-if0-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=err_bus_rd_if0, waits=15]
+  - name: fw-err-bus-rd-if0-w
+    uses: hdlsim.SimCheck
+    needs: [fw-err-bus-rd-if0-w-run]
+    with: {name: fw-err-bus-rd-if0-w}
+
+  - name: fw-err-bus-rd-if1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=err_bus_rd_if1]
+  - name: fw-err-bus-rd-if1
+    uses: hdlsim.SimCheck
+    needs: [fw-err-bus-rd-if1-run]
+    with: {name: fw-err-bus-rd-if1}
+
+  - name: fw-err-bus-rd-if1-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=err_bus_rd_if1, waits=15]
+  - name: fw-err-bus-rd-if1-w
+    uses: hdlsim.SimCheck
+    needs: [fw-err-bus-rd-if1-w-run]
+    with: {name: fw-err-bus-rd-if1-w}
+
+  - name: fw-err-bus-wr-if0-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=err_bus_wr_if0]
+  - name: fw-err-bus-wr-if0
+    uses: hdlsim.SimCheck
+    needs: [fw-err-bus-wr-if0-run]
+    with: {name: fw-err-bus-wr-if0}
+
+  - name: fw-err-bus-wr-if0-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=err_bus_wr_if0, waits=15]
+  - name: fw-err-bus-wr-if0-w
+    uses: hdlsim.SimCheck
+    needs: [fw-err-bus-wr-if0-w-run]
+    with: {name: fw-err-bus-wr-if0-w}
+
+  - name: fw-err-bus-wr-if1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=err_bus_wr_if1]
+  - name: fw-err-bus-wr-if1
+    uses: hdlsim.SimCheck
+    needs: [fw-err-bus-wr-if1-run]
+    with: {name: fw-err-bus-wr-if1}
+
+  - name: fw-err-bus-wr-if1-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=err_bus_wr_if1, waits=15]
+  - name: fw-err-bus-wr-if1-w
+    uses: hdlsim.SimCheck
+    needs: [fw-err-bus-wr-if1-w-run]
+    with: {name: fw-err-bus-wr-if1-w}
+
+  - name: fw-err-clear-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=err_clear]
+  - name: fw-err-clear
+    uses: hdlsim.SimCheck
+    needs: [fw-err-clear-run]
+    with: {name: fw-err-clear}
+
+  - name: fw-err-clear-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=err_clear, waits=15]
+  - name: fw-err-clear-w
+    uses: hdlsim.SimCheck
+    needs: [fw-err-clear-w-run]
+    with: {name: fw-err-clear-w}
+
+  - name: fw-err-reenable-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=err_reenable]
+  - name: fw-err-reenable
+    uses: hdlsim.SimCheck
+    needs: [fw-err-reenable-run]
+    with: {name: fw-err-reenable}
+
+  - name: fw-err-reenable-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=err_reenable, waits=15]
+  - name: fw-err-reenable-w
+    uses: hdlsim.SimCheck
+    needs: [fw-err-reenable-w-run]
+    with: {name: fw-err-reenable-w}
+
+  - name: fw-stop-busy-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=stop_busy]
+  - name: fw-stop-busy
+    uses: hdlsim.SimCheck
+    needs: [fw-stop-busy-run]
+    with: {name: fw-stop-busy}
+
+  - name: fw-stop-busy-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [fw-bench-img]
+    with:
+      plusargs: [test=stop_busy, waits=15]
+  - name: fw-stop-busy-w
+    uses: hdlsim.SimCheck
+    needs: [fw-stop-busy-w-run]
+    with: {name: fw-stop-busy-w}
+
+  - root: fw-b3
+    uses: std.Null
+    needs: [fw-sw-dma1, fw-sw-dma1-w, fw-sw-dma2, fw-sw-dma2-w, fw-am-wrap, fw-am-wrap-w, fw-reg-rw-all, fw-reg-rw-all-w]
+
+  - root: fw-b4
+    uses: std.Null
+    needs: [fw-int-masks, fw-int-masks-w, fw-sw-copy-rand, fw-sw-copy-rand-w, fw-fifo-periph, fw-fifo-periph-w,
+            fw-progress-rb, fw-progress-rb-w, fw-arb-chunk, fw-arb-chunk-w,
+            fw-pause-resume, fw-pause-resume-w]
+
+  - root: fw-b5
+    uses: std.Null
+    needs: [fw-hw-dma1, fw-hw-dma1-w, fw-int-chunk, fw-int-chunk-w, fw-fx-selftest, fw-fx-selftest-w,
+            fw-sw-ars, fw-sw-ars-w]
+
+  - root: fw-b6
+    uses: std.Null
+    needs: [fw-sw-ext-desc1, fw-sw-ext-desc1-w, fw-desc-rb, fw-desc-rb-w, fw-desc-csr-read, fw-desc-csr-read-w, fw-desc-chain-rand, fw-desc-chain-rand-w,
+            fw-hw-nd-noreq, fw-hw-nd-noreq-w, fw-hw-dma2, fw-hw-dma2-w, fw-hw-dma3, fw-hw-dma3-w, fw-hw-dma4, fw-hw-dma4-w]
+
+  - root: fw-b7
+    uses: std.Null
+    needs: [fw-err-bus-rd-if0, fw-err-bus-rd-if0-w, fw-err-bus-rd-if1, fw-err-bus-rd-if1-w, fw-err-bus-wr-if0, fw-err-bus-wr-if0-w, fw-err-bus-wr-if1, fw-err-bus-wr-if1-w,
+            fw-err-clear, fw-err-clear-w, fw-err-reenable, fw-err-reenable-w, fw-stop-busy, fw-stop-busy-w]

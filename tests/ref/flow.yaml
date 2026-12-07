@@ -1,0 +1,933 @@
+# The reference on its own.
+#
+#   dfm run ref-reset   wb_dma_top at the measured configuration (4 channels,
+#                       wb_dma-plan.md) builds and comes out of reset idle
+#                       (wb_dma_ref_reset_tb.sv).
+#   dfm run ref-smoke   The reference's own bench (bench/verilog in the pinned
+#                       package), ported to Verilator: one run per bench task,
+#                       at upstream's Quick Regression sizes, plus `measure`
+#                       (README.md).
+#   dfm run ref-smoke-w ref-smoke again with random waits 0-15 per memory
+#                       access (+waits=15), plus the fixture self-test.
+#   dfm run ref-full    The same at upstream's Long Regression sizes (slow).
+#   dfm run -D hdlsim.cov=full ref-cov
+#                       ref-smoke with Verilator coverage, merged into one
+#                       database (the coverage baseline, src/ref/UPSTREAM.md).
+#   dfm run -D hdlsim.cov=full ref-cov2
+#                       ref-smoke plus ref-full2 with coverage, merged (I0 gate:
+#                       at least the ref-cov baseline).
+fragment:
+  tasks:
+  - name: ref-reset-tb
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [wb_dma_ref_reset_tb.sv]
+
+  - name: ref-reset-img
+    uses: hdlsim.vlt.SimImage
+    needs: [ref, ref-reset-tb]
+    with:
+      top: [wb_dma_ref_reset_tb]
+      compargs: [+1364-2001ext+v, --no-assert]
+
+  - name: ref-reset-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-reset-img]
+  - root: ref-reset
+    uses: hdlsim.SimCheck
+    needs: [ref-reset-run]
+    with: {name: ref-reset}
+
+  # Upstream's master and slave models, compiled in place; tests.v and
+  # wb_model_defines.v are included from the same directory.
+  - name: ref-bench-models
+    uses: std.FileSet
+    with:
+      type: verilogSource
+      base: "${{ env.IVPM_PACKAGES }}/wb_dma/bench/verilog"
+      include: [wb_mast_model.v]
+      incdirs: [.]
+
+  - name: ref-bench-tb
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [wb_mem_tgt.sv, wb_dma_bench_mon.sv, wb_dma_ref_tb.sv]
+      incdirs: [.]
+
+  - name: ref-bench-img
+    uses: hdlsim.vlt.SimImage
+    needs: [ref, ref-bench-models, ref-bench-tb]
+    with:
+      top: [wb_dma_ref_tb]
+      compargs: [+1364-2001ext+v, --no-assert]
+      timing: true
+      cov: "${{ hdlsim.cov }}"
+
+  # ref-smoke: every task at upstream's "Quick Regression Run" sizes.
+
+  - name: ref-pt10-rd-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=pt10_rd]
+  - name: ref-pt10-rd
+    uses: hdlsim.SimCheck
+    needs: [ref-pt10-rd-run]
+    with: {name: ref-pt10-rd}
+
+  - name: ref-pt01-wr-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=pt01_wr]
+  - name: ref-pt01-wr
+    uses: hdlsim.SimCheck
+    needs: [ref-pt01-wr-run]
+    with: {name: ref-pt01-wr}
+
+  - name: ref-pt01-rd-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=pt01_rd]
+  - name: ref-pt01-rd
+    uses: hdlsim.SimCheck
+    needs: [ref-pt01-rd-run]
+    with: {name: ref-pt01-rd}
+
+  - name: ref-pt10-wr-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=pt10_wr]
+  - name: ref-pt10-wr
+    uses: hdlsim.SimCheck
+    needs: [ref-pt10-wr-run]
+    with: {name: ref-pt10-wr}
+
+  - name: ref-sw-dma1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_dma1, quick=2]
+  - name: ref-sw-dma1
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-dma1-run]
+    with: {name: ref-sw-dma1}
+
+  - name: ref-sw-dma2-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_dma2, quick=2]
+  - name: ref-sw-dma2
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-dma2-run]
+    with: {name: ref-sw-dma2}
+
+  - name: ref-hw-dma1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_dma1, quick=1]
+  - name: ref-hw-dma1
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-dma1-run]
+    with: {name: ref-hw-dma1}
+
+  - name: ref-hw-dma2-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_dma2, quick=2]
+  - name: ref-hw-dma2
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-dma2-run]
+    with: {name: ref-hw-dma2}
+
+  - name: ref-arb-test1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=arb_test1]
+  - name: ref-arb-test1
+    uses: hdlsim.SimCheck
+    needs: [ref-arb-test1-run]
+    with: {name: ref-arb-test1}
+
+  - name: ref-sw-ext-desc1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_ext_desc1, quick=1]
+  - name: ref-sw-ext-desc1
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-ext-desc1-run]
+    with: {name: ref-sw-ext-desc1}
+
+  - name: ref-hw-dma3-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_dma3, quick=2]
+  - name: ref-hw-dma3
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-dma3-run]
+    with: {name: ref-hw-dma3}
+
+  - name: ref-hw-dma4-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_dma4, quick=2]
+  - name: ref-hw-dma4
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-dma4-run]
+    with: {name: ref-hw-dma4}
+
+  - name: ref-measure-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=measure]
+  - name: ref-measure
+    uses: hdlsim.SimCheck
+    needs: [ref-measure-run]
+    with: {name: ref-measure}
+
+  # fx-selftest: the bench fixtures themselves (wb_dma_bench_fx.vh).
+  - name: ref-fx-selftest-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=fx_selftest]
+  - name: ref-fx-selftest
+    uses: hdlsim.SimCheck
+    needs: [ref-fx-selftest-run]
+    with: {name: ref-fx-selftest}
+
+  # ref-smoke-w: ref-smoke (less measure) with random waits 0-15 on every
+  # memory access (testplan.md "Stall and backpressure"); results must not change.
+
+  - name: ref-pt10-rd-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=pt10_rd, waits=15]
+  - name: ref-pt10-rd-w
+    uses: hdlsim.SimCheck
+    needs: [ref-pt10-rd-w-run]
+    with: {name: ref-pt10-rd-w}
+
+  - name: ref-pt01-wr-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=pt01_wr, waits=15]
+  - name: ref-pt01-wr-w
+    uses: hdlsim.SimCheck
+    needs: [ref-pt01-wr-w-run]
+    with: {name: ref-pt01-wr-w}
+
+  - name: ref-pt01-rd-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=pt01_rd, waits=15]
+  - name: ref-pt01-rd-w
+    uses: hdlsim.SimCheck
+    needs: [ref-pt01-rd-w-run]
+    with: {name: ref-pt01-rd-w}
+
+  - name: ref-pt10-wr-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=pt10_wr, waits=15]
+  - name: ref-pt10-wr-w
+    uses: hdlsim.SimCheck
+    needs: [ref-pt10-wr-w-run]
+    with: {name: ref-pt10-wr-w}
+
+  - name: ref-sw-dma1-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_dma1, quick=2, waits=15]
+  - name: ref-sw-dma1-w
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-dma1-w-run]
+    with: {name: ref-sw-dma1-w}
+
+  - name: ref-sw-dma2-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_dma2, quick=2, waits=15]
+  - name: ref-sw-dma2-w
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-dma2-w-run]
+    with: {name: ref-sw-dma2-w}
+
+  - name: ref-hw-dma1-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_dma1, quick=1, waits=15]
+  - name: ref-hw-dma1-w
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-dma1-w-run]
+    with: {name: ref-hw-dma1-w}
+
+  - name: ref-hw-dma2-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_dma2, quick=2, waits=15]
+  - name: ref-hw-dma2-w
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-dma2-w-run]
+    with: {name: ref-hw-dma2-w}
+
+  - name: ref-arb-test1-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=arb_test1, waits=15]
+  - name: ref-arb-test1-w
+    uses: hdlsim.SimCheck
+    needs: [ref-arb-test1-w-run]
+    with: {name: ref-arb-test1-w}
+
+  - name: ref-sw-ext-desc1-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_ext_desc1, quick=1, waits=15]
+  - name: ref-sw-ext-desc1-w
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-ext-desc1-w-run]
+    with: {name: ref-sw-ext-desc1-w}
+
+  - name: ref-hw-dma3-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_dma3, quick=2, waits=15]
+  - name: ref-hw-dma3-w
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-dma3-w-run]
+    with: {name: ref-hw-dma3-w}
+
+  - name: ref-hw-dma4-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_dma4, quick=2, waits=15]
+  - name: ref-hw-dma4-w
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-dma4-w-run]
+    with: {name: ref-hw-dma4-w}
+
+  - name: ref-fx-selftest-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=fx_selftest, waits=15]
+  - name: ref-fx-selftest-w
+    uses: hdlsim.SimCheck
+    needs: [ref-fx-selftest-w-run]
+    with: {name: ref-fx-selftest-w}
+
+  # ref-full: the sized tasks again at quick=0, upstream's "Long Regression
+  # Run" (tens of minutes; not in smoke or tests).
+
+  - name: ref-sw-dma1-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_dma1, quick=0]
+  - name: ref-sw-dma1-full
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-dma1-full-run]
+    with: {name: ref-sw-dma1-full}
+
+  - name: ref-sw-dma2-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_dma2, quick=0]
+  - name: ref-sw-dma2-full
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-dma2-full-run]
+    with: {name: ref-sw-dma2-full}
+
+  - name: ref-hw-dma1-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_dma1, quick=0]
+  - name: ref-hw-dma1-full
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-dma1-full-run]
+    with: {name: ref-hw-dma1-full}
+
+  - name: ref-hw-dma2-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_dma2, quick=0]
+  - name: ref-hw-dma2-full
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-dma2-full-run]
+    with: {name: ref-hw-dma2-full}
+
+  - name: ref-hw-dma3-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_dma3, quick=0]
+  - name: ref-hw-dma3-full
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-dma3-full-run]
+    with: {name: ref-hw-dma3-full}
+
+  - name: ref-hw-dma4-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_dma4, quick=0]
+  - name: ref-hw-dma4-full
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-dma4-full-run]
+    with: {name: ref-hw-dma4-full}
+
+  - name: ref-sw-ext-desc1-full-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_ext_desc1, quick=0]
+  - name: ref-sw-ext-desc1-full
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-ext-desc1-full-run]
+    with: {name: ref-sw-ext-desc1-full}
+
+  # ref-full2: new tests (wb_dma_bench_t2.vh, testplan.md "Scenario table"),
+  # each also at random waits 0-15 (-w).
+  - name: ref-reg-rw-all-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=reg_rw_all]
+  - name: ref-reg-rw-all
+    uses: hdlsim.SimCheck
+    needs: [ref-reg-rw-all-run]
+    with: {name: ref-reg-rw-all}
+
+  - name: ref-reg-rw-all-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=reg_rw_all, waits=15]
+  - name: ref-reg-rw-all-w
+    uses: hdlsim.SimCheck
+    needs: [ref-reg-rw-all-w-run]
+    with: {name: ref-reg-rw-all-w}
+
+  - name: ref-reg-absent-ch-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=reg_absent_ch]
+  - name: ref-reg-absent-ch
+    uses: hdlsim.SimCheck
+    needs: [ref-reg-absent-ch-run]
+    with: {name: ref-reg-absent-ch}
+
+  - name: ref-reg-absent-ch-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=reg_absent_ch, waits=15]
+  - name: ref-reg-absent-ch-w
+    uses: hdlsim.SimCheck
+    needs: [ref-reg-absent-ch-w-run]
+    with: {name: ref-reg-absent-ch-w}
+
+  - name: ref-wb1-reg-range-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=wb1_reg_range]
+  - name: ref-wb1-reg-range
+    uses: hdlsim.SimCheck
+    needs: [ref-wb1-reg-range-run]
+    with: {name: ref-wb1-reg-range}
+
+  - name: ref-wb1-reg-range-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=wb1_reg_range, waits=15]
+  - name: ref-wb1-reg-range-w
+    uses: hdlsim.SimCheck
+    needs: [ref-wb1-reg-range-w-run]
+    with: {name: ref-wb1-reg-range-w}
+
+  - name: ref-desc-rb-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=desc_rb]
+  - name: ref-desc-rb
+    uses: hdlsim.SimCheck
+    needs: [ref-desc-rb-run]
+    with: {name: ref-desc-rb}
+
+  - name: ref-desc-rb-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=desc_rb, waits=15]
+  - name: ref-desc-rb-w
+    uses: hdlsim.SimCheck
+    needs: [ref-desc-rb-w-run]
+    with: {name: ref-desc-rb-w}
+
+  - name: ref-int-masks-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=int_masks]
+  - name: ref-int-masks
+    uses: hdlsim.SimCheck
+    needs: [ref-int-masks-run]
+    with: {name: ref-int-masks}
+
+  - name: ref-int-masks-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=int_masks, waits=15]
+  - name: ref-int-masks-w
+    uses: hdlsim.SimCheck
+    needs: [ref-int-masks-w-run]
+    with: {name: ref-int-masks-w}
+
+  # ref-full2, software transfers (wb_dma_bench_t3.vh)
+  - name: ref-sw-copy-rand-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_copy_rand]
+  - name: ref-sw-copy-rand
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-copy-rand-run]
+    with: {name: ref-sw-copy-rand}
+
+  - name: ref-sw-copy-rand-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_copy_rand, waits=15]
+  - name: ref-sw-copy-rand-w
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-copy-rand-w-run]
+    with: {name: ref-sw-copy-rand-w}
+
+  - name: ref-sw-ars-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_ars]
+  - name: ref-sw-ars
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-ars-run]
+    with: {name: ref-sw-ars}
+
+  - name: ref-sw-ars-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=sw_ars, waits=15]
+  - name: ref-sw-ars-w
+    uses: hdlsim.SimCheck
+    needs: [ref-sw-ars-w-run]
+    with: {name: ref-sw-ars-w}
+
+  - name: ref-fifo-periph-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=fifo_periph]
+  - name: ref-fifo-periph
+    uses: hdlsim.SimCheck
+    needs: [ref-fifo-periph-run]
+    with: {name: ref-fifo-periph}
+
+  - name: ref-fifo-periph-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=fifo_periph, waits=15]
+  - name: ref-fifo-periph-w
+    uses: hdlsim.SimCheck
+    needs: [ref-fifo-periph-w-run]
+    with: {name: ref-fifo-periph-w}
+
+  - name: ref-am-wrap-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=am_wrap]
+  - name: ref-am-wrap
+    uses: hdlsim.SimCheck
+    needs: [ref-am-wrap-run]
+    with: {name: ref-am-wrap}
+
+  - name: ref-am-wrap-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=am_wrap, waits=15]
+  - name: ref-am-wrap-w
+    uses: hdlsim.SimCheck
+    needs: [ref-am-wrap-w-run]
+    with: {name: ref-am-wrap-w}
+
+  - name: ref-progress-rb-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=progress_rb]
+  - name: ref-progress-rb
+    uses: hdlsim.SimCheck
+    needs: [ref-progress-rb-run]
+    with: {name: ref-progress-rb}
+
+  - name: ref-progress-rb-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=progress_rb, waits=15]
+  - name: ref-progress-rb-w
+    uses: hdlsim.SimCheck
+    needs: [ref-progress-rb-w-run]
+    with: {name: ref-progress-rb-w}
+
+  - name: ref-desc-csr-read-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=desc_csr_read]
+  - name: ref-desc-csr-read
+    uses: hdlsim.SimCheck
+    needs: [ref-desc-csr-read-run]
+    with: {name: ref-desc-csr-read}
+
+  - name: ref-desc-csr-read-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=desc_csr_read, waits=15]
+  - name: ref-desc-csr-read-w
+    uses: hdlsim.SimCheck
+    needs: [ref-desc-csr-read-w-run]
+    with: {name: ref-desc-csr-read-w}
+
+  - name: ref-desc-chain-rand-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=desc_chain_rand]
+  - name: ref-desc-chain-rand
+    uses: hdlsim.SimCheck
+    needs: [ref-desc-chain-rand-run]
+    with: {name: ref-desc-chain-rand}
+
+  - name: ref-desc-chain-rand-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=desc_chain_rand, waits=15]
+  - name: ref-desc-chain-rand-w
+    uses: hdlsim.SimCheck
+    needs: [ref-desc-chain-rand-w-run]
+    with: {name: ref-desc-chain-rand-w}
+
+  - name: ref-hw-nd-noreq-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_nd_noreq]
+  - name: ref-hw-nd-noreq
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-nd-noreq-run]
+    with: {name: ref-hw-nd-noreq}
+
+  - name: ref-hw-nd-noreq-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=hw_nd_noreq, waits=15]
+  - name: ref-hw-nd-noreq-w
+    uses: hdlsim.SimCheck
+    needs: [ref-hw-nd-noreq-w-run]
+    with: {name: ref-hw-nd-noreq-w}
+
+  - name: ref-arb-chunk-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=arb_chunk]
+  - name: ref-arb-chunk
+    uses: hdlsim.SimCheck
+    needs: [ref-arb-chunk-run]
+    with: {name: ref-arb-chunk}
+
+  - name: ref-arb-chunk-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=arb_chunk, waits=15]
+  - name: ref-arb-chunk-w
+    uses: hdlsim.SimCheck
+    needs: [ref-arb-chunk-w-run]
+    with: {name: ref-arb-chunk-w}
+
+  - name: ref-int-chunk-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=int_chunk]
+  - name: ref-int-chunk
+    uses: hdlsim.SimCheck
+    needs: [ref-int-chunk-run]
+    with: {name: ref-int-chunk}
+
+  - name: ref-int-chunk-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=int_chunk, waits=15]
+  - name: ref-int-chunk-w
+    uses: hdlsim.SimCheck
+    needs: [ref-int-chunk-w-run]
+    with: {name: ref-int-chunk-w}
+
+  - name: ref-pause-resume-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=pause_resume]
+  - name: ref-pause-resume
+    uses: hdlsim.SimCheck
+    needs: [ref-pause-resume-run]
+    with: {name: ref-pause-resume}
+
+  - name: ref-pause-resume-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=pause_resume, waits=15]
+  - name: ref-pause-resume-w
+    uses: hdlsim.SimCheck
+    needs: [ref-pause-resume-w-run]
+    with: {name: ref-pause-resume-w}
+
+  - name: ref-err-bus-rd-if0-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=err_bus_rd_if0]
+  - name: ref-err-bus-rd-if0
+    uses: hdlsim.SimCheck
+    needs: [ref-err-bus-rd-if0-run]
+    with: {name: ref-err-bus-rd-if0}
+
+  - name: ref-err-bus-rd-if0-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=err_bus_rd_if0, waits=15]
+  - name: ref-err-bus-rd-if0-w
+    uses: hdlsim.SimCheck
+    needs: [ref-err-bus-rd-if0-w-run]
+    with: {name: ref-err-bus-rd-if0-w}
+
+  - name: ref-err-bus-rd-if1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=err_bus_rd_if1]
+  - name: ref-err-bus-rd-if1
+    uses: hdlsim.SimCheck
+    needs: [ref-err-bus-rd-if1-run]
+    with: {name: ref-err-bus-rd-if1}
+
+  - name: ref-err-bus-rd-if1-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=err_bus_rd_if1, waits=15]
+  - name: ref-err-bus-rd-if1-w
+    uses: hdlsim.SimCheck
+    needs: [ref-err-bus-rd-if1-w-run]
+    with: {name: ref-err-bus-rd-if1-w}
+
+  - name: ref-err-bus-wr-if0-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=err_bus_wr_if0]
+  - name: ref-err-bus-wr-if0
+    uses: hdlsim.SimCheck
+    needs: [ref-err-bus-wr-if0-run]
+    with: {name: ref-err-bus-wr-if0}
+
+  - name: ref-err-bus-wr-if0-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=err_bus_wr_if0, waits=15]
+  - name: ref-err-bus-wr-if0-w
+    uses: hdlsim.SimCheck
+    needs: [ref-err-bus-wr-if0-w-run]
+    with: {name: ref-err-bus-wr-if0-w}
+
+  - name: ref-err-bus-wr-if1-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=err_bus_wr_if1]
+  - name: ref-err-bus-wr-if1
+    uses: hdlsim.SimCheck
+    needs: [ref-err-bus-wr-if1-run]
+    with: {name: ref-err-bus-wr-if1}
+
+  - name: ref-err-bus-wr-if1-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=err_bus_wr_if1, waits=15]
+  - name: ref-err-bus-wr-if1-w
+    uses: hdlsim.SimCheck
+    needs: [ref-err-bus-wr-if1-w-run]
+    with: {name: ref-err-bus-wr-if1-w}
+
+  - name: ref-err-clear-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=err_clear]
+  - name: ref-err-clear
+    uses: hdlsim.SimCheck
+    needs: [ref-err-clear-run]
+    with: {name: ref-err-clear}
+
+  - name: ref-err-clear-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=err_clear, waits=15]
+  - name: ref-err-clear-w
+    uses: hdlsim.SimCheck
+    needs: [ref-err-clear-w-run]
+    with: {name: ref-err-clear-w}
+
+  - name: ref-err-reenable-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=err_reenable]
+  - name: ref-err-reenable
+    uses: hdlsim.SimCheck
+    needs: [ref-err-reenable-run]
+    with: {name: ref-err-reenable}
+
+  - name: ref-err-reenable-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=err_reenable, waits=15]
+  - name: ref-err-reenable-w
+    uses: hdlsim.SimCheck
+    needs: [ref-err-reenable-w-run]
+    with: {name: ref-err-reenable-w}
+
+  - name: ref-stop-busy-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=stop_busy]
+  - name: ref-stop-busy
+    uses: hdlsim.SimCheck
+    needs: [ref-stop-busy-run]
+    with: {name: ref-stop-busy}
+
+  - name: ref-stop-busy-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=stop_busy, waits=15]
+  - name: ref-stop-busy-w
+    uses: hdlsim.SimCheck
+    needs: [ref-stop-busy-w-run]
+    with: {name: ref-stop-busy-w}
+
+  - name: ref-pt-rty-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=pt_rty]
+  - name: ref-pt-rty
+    uses: hdlsim.SimCheck
+    needs: [ref-pt-rty-run]
+    with: {name: ref-pt-rty}
+
+  - name: ref-pt-rty-w-run
+    uses: hdlsim.vlt.SimRun
+    needs: [ref-bench-img]
+    with:
+      plusargs: [test=pt_rty, waits=15]
+  - name: ref-pt-rty-w
+    uses: hdlsim.SimCheck
+    needs: [ref-pt-rty-w-run]
+    with: {name: ref-pt-rty-w}
+
+  - root: ref-full2
+    passthrough: all
+    consumes: none
+    needs: [ref-reg-rw-all, ref-reg-rw-all-w, ref-reg-absent-ch, ref-reg-absent-ch-w, ref-wb1-reg-range, ref-wb1-reg-range-w, ref-desc-rb, ref-desc-rb-w, ref-int-masks, ref-int-masks-w,
+            ref-sw-copy-rand, ref-sw-copy-rand-w, ref-sw-ars, ref-sw-ars-w, ref-fifo-periph, ref-fifo-periph-w, ref-am-wrap, ref-am-wrap-w, ref-progress-rb, ref-progress-rb-w, ref-desc-csr-read, ref-desc-csr-read-w, ref-desc-chain-rand, ref-desc-chain-rand-w,
+            ref-hw-nd-noreq, ref-hw-nd-noreq-w, ref-arb-chunk, ref-arb-chunk-w, ref-int-chunk, ref-int-chunk-w, ref-pause-resume, ref-pause-resume-w,
+            ref-err-bus-rd-if0, ref-err-bus-rd-if0-w, ref-err-bus-rd-if1, ref-err-bus-rd-if1-w, ref-err-bus-wr-if0, ref-err-bus-wr-if0-w, ref-err-bus-wr-if1, ref-err-bus-wr-if1-w, ref-err-clear, ref-err-clear-w, ref-err-reenable, ref-err-reenable-w, ref-stop-busy, ref-stop-busy-w, ref-pt-rty, ref-pt-rty-w]
+
+  - root: ref-smoke
+    passthrough: all
+    consumes: none
+    needs: [ref-pt10-rd, ref-pt01-wr, ref-pt01-rd, ref-pt10-wr, ref-sw-dma1, ref-sw-dma2, ref-hw-dma1, ref-hw-dma2, ref-arb-test1, ref-sw-ext-desc1, ref-hw-dma3, ref-hw-dma4, ref-measure, ref-fx-selftest]
+
+  # ref-hw-dma3-w is left out: under waits the reference sends a descriptor write-back
+  # to another channel's descriptor (behavior-inventory D23); run it by hand to see it.
+  - root: ref-smoke-w
+    passthrough: all
+    consumes: none
+    needs: [ref-pt10-rd-w, ref-pt01-wr-w, ref-pt01-rd-w, ref-pt10-wr-w, ref-sw-dma1-w, ref-sw-dma2-w, ref-hw-dma1-w, ref-hw-dma2-w, ref-arb-test1-w, ref-sw-ext-desc1-w, ref-hw-dma4-w, ref-fx-selftest-w]
+
+  - root: ref-full
+    passthrough: all
+    consumes: none
+    needs: [ref-pt10-rd, ref-pt01-wr, ref-pt01-rd, ref-pt10-wr, ref-sw-dma1-full, ref-sw-dma2-full, ref-hw-dma1-full, ref-hw-dma2-full, ref-arb-test1, ref-sw-ext-desc1-full, ref-hw-dma3-full, ref-hw-dma4-full, ref-measure]
+
+  - root: ref-cov
+    uses: hdlsim.SimCovMerge
+    needs: [ref-smoke]
+    with: {sim: vlt}
+
+  - root: ref-cov2
+    uses: hdlsim.SimCovMerge
+    needs: [ref-smoke, ref-full2]
+    with: {sim: vlt}

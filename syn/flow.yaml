@@ -1,0 +1,218 @@
+# yaml-language-server: $schema=https://dv-flow.github.io/flow.dv.schema.json
+#
+# sky130hd PPA rows. Each row goes through SlangFlat (slang_flat.py: one flat
+# Verilog file via yosys read_slang; ORFS's own reader rejects the reference's
+# port named `int`), then dv-flow-liborfs: orfs.Synth (ORFS scripts, yosys +
+# abc at the row's clock) and orfs.SynthReport (OpenSTA; writes qor.json).
+# Corner tt_025C_1v80. One SDC for all rows (constraint.sdc: period from
+# clock_period_ps, 20% I/O delays). Each row's top is a wrapper at the
+# reference bench's parameters (wb_dma_syn_ref.sv; pins in
+# wb_dma_syn_ports.svh). Not in `smoke` (slow).
+#   dfm run sky130-ref-report        tier A: ref synthesized at 10 ns, unplaced
+#   dfm run sky130-fw-report         tier A for fw (also fw-ov4, fw-fast)
+#   dfm run sky130-ref-pnr           tier B: ref placed and routed at 5.5 ns,
+#                                    40% utilization; qor.json + power.json
+fragment:
+  tasks:
+  - name: SlangFlat
+    desc: One flat Verilog file from a row's sources (slang_flat.py)
+    consumes:
+    - filetype: verilogSource
+    - filetype: systemVerilogSource
+    passthrough: none
+    with:
+      top:
+        type: str
+        value: ""
+    shell: pytask
+    run: slang_flat.py::SlangFlat
+
+  - name: sky130-pdk
+    uses: orfs.sky130hd.Platform
+
+  - name: sky130-sdc
+    uses: std.FileSet
+    with:
+      type: sdc
+      include: constraint.sdc
+
+  # Row ref: freecores wb_dma_top, 4 channels.
+  - name: sky130-ref-src
+    uses: std.FileSet
+    needs: [ref]
+    with:
+      type: systemVerilogSource
+      include: [wb_dma_syn_ref.sv]
+      incdirs: [.]
+  - name: sky130-ref-v
+    uses: SlangFlat
+    needs: [sky130-ref-src]
+    with: {top: wb_dma_syn_ref}
+
+  # Tier A: post-synthesis at 10 ns.
+  - name: sky130-ref-design
+    uses: orfs.DesignConfig
+    needs: [sky130-ref-v, sky130-sdc]
+    with: {design_name: wb_dma_syn_ref, design_nickname: ref, clock_period_ps: 10000}
+  - name: sky130-ref-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-ref-design]
+  - name: sky130-ref-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-ref-design, sky130-ref-synth]
+
+  # Tier B: placed and routed at 5.5 ns (the reference's best routed period
+  # in the earlier attempt), 40% utilization.
+  - name: sky130-ref-p5500-design
+    uses: orfs.DesignConfig
+    needs: [sky130-ref-v, sky130-sdc]
+    with: {design_name: wb_dma_syn_ref, design_nickname: ref-p5500, clock_period_ps: 5500}
+  - name: sky130-ref-p5500-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-ref-p5500-design]
+  - name: sky130-ref-p5500-fp
+    uses: orfs.Floorplan
+    needs: [sky130-pdk, sky130-ref-p5500-design, sky130-ref-p5500-synth]
+    with: {core_utilization: 40}
+  - name: sky130-ref-p5500-place
+    uses: orfs.Place
+    needs: [sky130-pdk, sky130-ref-p5500-design, sky130-ref-p5500-fp]
+  - name: sky130-ref-p5500-cts
+    uses: orfs.CTS
+    needs: [sky130-pdk, sky130-ref-p5500-design, sky130-ref-p5500-place]
+  - name: sky130-ref-p5500-grt
+    uses: orfs.GlobalRoute
+    needs: [sky130-pdk, sky130-ref-p5500-design, sky130-ref-p5500-cts]
+  - name: sky130-ref-p5500-route
+    uses: orfs.Route
+    needs: [sky130-pdk, sky130-ref-p5500-design, sky130-ref-p5500-grt]
+  - name: sky130-ref-p5500-finish
+    uses: orfs.Finish
+    needs: [sky130-pdk, sky130-ref-p5500-design, sky130-ref-p5500-route]
+  - name: sky130-ref-p5500-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-ref-p5500-design, sky130-ref-p5500-finish]
+  # Power with OpenSTA's default activity (no workload VCD yet).
+  - name: sky130-ref-p5500-power
+    uses: orfs.Power
+    needs: [sky130-pdk, sky130-ref-p5500-design, sky130-ref-p5500-finish]
+  - name: sky130-ref-pnr
+    needs: [sky130-ref-p5500-report, sky130-ref-p5500-power]
+
+  # Row fw: fw-hdl wb_dma, view `fw` (src/fw/flow.yaml); tier A as row ref.
+  - name: sky130-fw-src
+    uses: std.FileSet
+    needs: [fw]
+    with:
+      type: systemVerilogSource
+      include: [wb_dma_syn_fw.sv]
+      incdirs: [.]
+  - name: sky130-fw-v
+    uses: SlangFlat
+    needs: [sky130-fw-src]
+    with: {top: wb_dma_syn_fw}
+  - name: sky130-fw-design
+    uses: orfs.DesignConfig
+    needs: [sky130-fw-v, sky130-sdc]
+    with: {design_name: wb_dma_syn_fw, design_nickname: fw, clock_period_ps: 10000}
+  - name: sky130-fw-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-fw-design]
+  - name: sky130-fw-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-fw-design, sky130-fw-synth]
+
+  # Row fw-ov4: fw-hdl wb_dma, view `fw-ov4` (src/fw/flow.yaml); tier A as row ref.
+  - name: sky130-fw-ov4-src
+    uses: std.FileSet
+    needs: [fw-ov4]
+    with:
+      type: systemVerilogSource
+      include: [wb_dma_syn_fw.sv]
+      incdirs: [.]
+  - name: sky130-fw-ov4-v
+    uses: SlangFlat
+    needs: [sky130-fw-ov4-src]
+    with: {top: wb_dma_syn_fw}
+  - name: sky130-fw-ov4-design
+    uses: orfs.DesignConfig
+    needs: [sky130-fw-ov4-v, sky130-sdc]
+    with: {design_name: wb_dma_syn_fw, design_nickname: fw-ov4, clock_period_ps: 10000}
+  - name: sky130-fw-ov4-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-fw-ov4-design]
+  - name: sky130-fw-ov4-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-fw-ov4-design, sky130-fw-ov4-synth]
+
+  # Row fw-fast: fw-hdl wb_dma, view `fw-fast` (src/fw/flow.yaml); tier A as row ref.
+  - name: sky130-fw-fast-src
+    uses: std.FileSet
+    needs: [fw-fast]
+    with:
+      type: systemVerilogSource
+      include: [wb_dma_syn_fw.sv]
+      incdirs: [.]
+  - name: sky130-fw-fast-v
+    uses: SlangFlat
+    needs: [sky130-fw-fast-src]
+    with: {top: wb_dma_syn_fw}
+  - name: sky130-fw-fast-design
+    uses: orfs.DesignConfig
+    needs: [sky130-fw-fast-v, sky130-sdc]
+    with: {design_name: wb_dma_syn_fw, design_nickname: fw-fast, clock_period_ps: 10000}
+  - name: sky130-fw-fast-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-fw-fast-design]
+  - name: sky130-fw-fast-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-fw-fast-design, sky130-fw-fast-synth]
+
+  # No-reset rows (C2b): tier A with constraint_noreset.sdc (rst_i is a false
+  # path), so min_period is register to register, not the unbuffered reset net.
+  #   dfm run sky130-<ref|fw|fw-ov4|fw-fast>-nr-report
+  - name: sky130-sdc-nr
+    uses: std.FileSet
+    with:
+      type: sdc
+      include: constraint_noreset.sdc
+  - name: sky130-ref-nr-design
+    uses: orfs.DesignConfig
+    needs: [sky130-ref-v, sky130-sdc-nr]
+    with: {design_name: wb_dma_syn_ref, design_nickname: ref-nr, clock_period_ps: 10000}
+  - name: sky130-ref-nr-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-ref-nr-design]
+  - name: sky130-ref-nr-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-ref-nr-design, sky130-ref-nr-synth]
+  - name: sky130-fw-nr-design
+    uses: orfs.DesignConfig
+    needs: [sky130-fw-v, sky130-sdc-nr]
+    with: {design_name: wb_dma_syn_fw, design_nickname: fw-nr, clock_period_ps: 10000}
+  - name: sky130-fw-nr-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-fw-nr-design]
+  - name: sky130-fw-nr-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-fw-nr-design, sky130-fw-nr-synth]
+  - name: sky130-fw-ov4-nr-design
+    uses: orfs.DesignConfig
+    needs: [sky130-fw-ov4-v, sky130-sdc-nr]
+    with: {design_name: wb_dma_syn_fw, design_nickname: fw-ov4-nr, clock_period_ps: 10000}
+  - name: sky130-fw-ov4-nr-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-fw-ov4-nr-design]
+  - name: sky130-fw-ov4-nr-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-fw-ov4-nr-design, sky130-fw-ov4-nr-synth]
+  - name: sky130-fw-fast-nr-design
+    uses: orfs.DesignConfig
+    needs: [sky130-fw-fast-v, sky130-sdc-nr]
+    with: {design_name: wb_dma_syn_fw, design_nickname: fw-fast-nr, clock_period_ps: 10000}
+  - name: sky130-fw-fast-nr-synth
+    uses: orfs.Synth
+    needs: [sky130-pdk, sky130-fw-fast-nr-design]
+  - name: sky130-fw-fast-nr-report
+    uses: orfs.SynthReport
+    needs: [sky130-pdk, sky130-fw-fast-nr-design, sky130-fw-fast-nr-synth]

@@ -1,0 +1,42 @@
+# dv-flow (dfm) project file for fw-wb-dma.
+#
+#   dfm run smoke       The smoke cases.
+#   dfm run tests       Every suite.
+#
+#   dfm run ref-reset   wb_dma_top (freecores/wb_dma) builds under Verilator
+#                       and comes out of reset idle (tests/ref; §0 gate).
+#   dfm run ref-smoke   upstream's bench, ported, every task at its quick
+#                       sizes, plus `measure` (tests/ref/README.md).
+#   dfm run ref-full    the same at upstream's long sizes (slow; not in
+#                       smoke or tests).
+#   dfm run sky130-ref-report  ref synthesized on sky130hd (syn/; slow).
+#   dfm run sky130-ref-pnr     ref placed and routed on sky130hd (syn/; slow).
+#
+# Views: `ref` (wb_dma_top, src/ref). The fw-hdl views (spl, rtl) and their
+# suites are added by later phases of wb_dma-plan.md.
+package:
+  name: org.fwip.wb_dma
+
+  uses: project.dv.uvm
+  package-map: "${{ env.IVPM_PACKAGES }}/dv-flow-package-map.yaml"
+
+  imports:
+  - project.dv.uvm
+  - hdlsim
+  - hdllint
+  - orfs
+  - orfs.sky130hd
+
+  fragments:
+  - src/ref/flow.yaml
+  - src/fw/flow.yaml
+  - tests/ref/flow.yaml
+  - tests/fw/flow.yaml
+  - syn/flow.yaml
+
+  tasks:
+  - override: tests
+    needs: [ref-reset, ref-smoke]
+
+  - override: smoke
+    needs: [ref-reset, ref-smoke]

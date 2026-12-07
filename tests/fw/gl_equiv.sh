@@ -41,6 +41,17 @@ for n, w in m["netnames"].items():
         xw.append(n)
         off = w.get("offset", 0)
         bl += ["%s[%d]" % (n, i + off) for i in xs]
+# Get-side copies of a crossing's item (fix 4c: the queue loads at the edge)
+# are read only while their valid is high; gold zeroes them otherwise, synth
+# leaves them free. They are not matched; their readers still are.
+for n in ("eng.starts_data", "eng.nds_data"):
+    w = m["netnames"].get(n)
+    if w:
+        if len(w["bits"]) > 1:
+            xw.append(n)
+        off = w.get("offset", 0)
+        nb = len(w["bits"])
+        bl += [n] if nb == 1 else ["%s[%d]" % (n, i + off) for i in range(nb)]
 open("blacklist.txt", "w").write("".join(x + "\n" for x in sorted(bl)))
 open("xwires.txt", "w").write(" ".join("w:" + x for x in sorted(xw)))
 PY

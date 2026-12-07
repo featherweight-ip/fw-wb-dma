@@ -21,9 +21,17 @@
 #                       an error (err_reenable) and STOP mid-transfer (stop_busy)
 fragment:
   tasks:
+  # sim-only checks bound into the single shape's RTL (fw_held_check.sv:
+  # the held-crossing contract)
+  - name: fw-bench-checks
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [fw_held_check.sv]
+
   - name: fw-bench-img
     uses: hdlsim.vlt.SimImage
-    needs: [ref, fw, ref-bench-models, ref-bench-tb]
+    needs: [ref, fw, ref-bench-models, ref-bench-tb, fw-bench-checks]
     with:
       top: [wb_dma_ref_tb]
       compargs: [+1364-2001ext+v, --no-assert]

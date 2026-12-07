@@ -29,6 +29,7 @@ fragment:
     needs: [fw-elab]
     with:
       top_module: wb_dma_fw_core
+      run_q3_fix_on: "4a,4b,4d"   # S2 rules 1, 2, 4 (4f = fused access: 6.34 ns vs 6.13, step 71; 4c = rule 3 measured worse: step 68 in state/log.md)
 
   - name: fw-shell
     uses: std.FileSet
@@ -54,6 +55,7 @@ fragment:
     needs: [fw-ov4-elab]
     with:
       top_module: wb_dma_fw_core
+      run_q3_fix_on: "4a,4b,4d"   # S2 rules 1, 2, 4
 
   - export: fw-ov4
     uses: std.Null
@@ -74,6 +76,7 @@ fragment:
     needs: [fw-fast-elab]
     with:
       top_module: wb_dma_fw_core
+      run_q3_fix_on: "4a,4b,4d"   # S2 rules 1, 2, 4
 
   - export: fw-fast
     uses: std.Null

@@ -229,6 +229,19 @@ package wb_dma_fw_pkg;
     endclass
 
     // Register file (wb_dma_rf.v, wb_dma_ch_rf.v), written from WB0 only.
+    // A channel start (regs_c -> engine sync side -> run()): the started
+    // channel's settings, read by run() in place while it runs.
+    typedef struct packed {
+        bit [29:0] adr0, adr1;
+        bit [27:0] am0, am1;
+        bit [11:0] sz;
+        bit [8:0]  chk;     // chunk size in words, 0: the whole block
+        bit        src_sel, dst_sel, inc_src, inc_dst;
+        bit        ld;      // fetch the descriptor at {ptr, 4'h0} first
+        bit        wrb;     // USE_ED and WRB: size write-back to {ptr, 4'h0}
+        bit [27:0] ptr;
+    } eng_start_t;
+
     // Globals: CSR (reads PAUSED, 0 until the engine), INT_MSK_A/B and
     // INT_SRC_A/B (sources 0 until B2.3). Channels 0..3 at adr[7:3] = n+1
     // (all features); absent channels read 0 (B30). rdat is
@@ -257,6 +270,10 @@ package wb_dma_fw_pkg;
         fw_output #(bit [8:0])  c_csr;
         fw_output #(bit)        c_ld;    // USE_ED and no valid descriptor: fetch first
         fw_output #(bit [27:0]) c_ptr;   // descriptor to fetch, else the one in use
+        // eng_c's start: the engine's channel's settings (e_ch; eng_c gives
+        // them a clock after it takes the pick; a held crossing: run()
+        // reads them in place while it is busy)
+        fw_output #(eng_start_t) c_st;
         fw_output #(bit)        e_nd;    // nd with req of the engine's channel (ndr)
         fw_output #(bit)        e_ab;    // STOP pending for the engine's channel
         fw_input  #(bit)        busy;
@@ -339,6 +356,7 @@ package wb_dma_fw_pkg;
             ev_nxt  = fw_input  #(bit [27:0])::create("ev_nxt", this);
             c_ld    = fw_output #(bit)       ::create("c_ld", this);
             c_ptr   = fw_output #(bit [27:0])::create("c_ptr", this);
+            c_st    = fw_output #(eng_start_t)::create("c_st", this);
             e_nd    = fw_output #(bit)       ::create("e_nd", this);
             req     = fw_input  #(bit [3:0]) ::create("req", this);
             nd      = fw_input  #(bit [3:0]) ::create("nd", this);
@@ -358,7 +376,9 @@ package wb_dma_fw_pkg;
             bit [2:0] pmax = 3'h0;
             bit [1:0] k, g;
             bit [1:0] pick = 2'd0;
+            bit [1:0] sc = e_ch.read();
             bit       found = 1'b0;
+            eng_start_t s;
             rdat1.write(32'h0);
             for (int i = 0; i < 4; i++) begin
                 vld[i] = ch_csr[i][0] && !csr_r[0] && !ch_hold[i]
@@ -386,6 +406,20 @@ package wb_dma_fw_pkg;
             c_ld.write(ch_csr[pick][7] && !ch_pv[pick]);
             c_ptr.write(ch_csr[pick][7] && !ch_pv[pick] ? ch_desc[pick]
                                                         : ch_desc_s[pick]);
+            s.adr0 = ch_adr0[sc];
+            s.adr1 = ch_adr1[sc];
+            s.am0 = ch_am0[sc];
+            s.am1 = ch_am1[sc];
+            s.sz = ch_tot_sz[sc];
+            s.chk = ch_chk_sz[sc][8:0];
+            s.dst_sel = ch_csr[sc][1];
+            s.src_sel = ch_csr[sc][2];
+            s.inc_dst = ch_csr[sc][3];
+            s.inc_src = ch_csr[sc][4];
+            s.ld = ch_csr[sc][7] && !ch_pv[sc];
+            s.ptr = ch_csr[sc][7] && !ch_pv[sc] ? ch_desc[sc] : ch_desc_s[sc];
+            s.wrb = ch_csr[sc][7] && ch_csr[sc][8];
+            c_st.write(s);
             e_nd.write(ndr_r[e_ch.read()]);
             e_ab.write(busy.read() && ch_stp[e_ch.read()]);
         endfunction
@@ -636,19 +670,9 @@ package wb_dma_fw_pkg;
         endfunction
     endclass
 
-    // A channel start (engine sync side -> run()) and one word's progress
+    // One word's progress
     // (run() -> sync side -> regs_c): the counters to write back at a
     // chunk end; done when the block (or an error) ends it.
-    typedef struct packed {
-        bit [29:0] adr0, adr1;
-        bit [27:0] am0, am1;
-        bit [11:0] sz;
-        bit [8:0]  chk;     // chunk size in words, 0: the whole block
-        bit        src_sel, dst_sel, inc_src, inc_dst;
-        bit        ld;      // fetch the descriptor at {ptr, 4'h0} first
-        bit        wrb;     // USE_ED and WRB: size write-back to {ptr, 4'h0}
-        bit [27:0] ptr;
-    } eng_start_t;
     typedef struct packed {
         bit [29:0] adr0, adr1;
         bit [11:0] sz;
@@ -680,14 +704,8 @@ package wb_dma_fw_pkg;
         `fw_component_utils(eng_c)
         fw_port #(wb_api_t) m0, m1;
         fw_input  #(bit)        go;
-        fw_input  #(bit [29:0]) c_adr0, c_adr1;
-        fw_input  #(bit [27:0]) c_am0, c_am1;
-        fw_input  #(bit [11:0]) c_sz;
-        fw_input  #(bit [8:0])  c_chk;
-        fw_input  #(bit [8:0])  c_csr;
+        fw_input  #(eng_start_t) c_st;
         fw_input  #(bit [1:0])  c_ch;
-        fw_input  #(bit)        c_ld;
-        fw_input  #(bit [27:0]) c_ptr;
         fw_input  #(bit)        e_nd;
         fw_output #(bit)        busy;
         fw_output #(bit [1:0])  ch;     // the running channel
@@ -698,7 +716,7 @@ package wb_dma_fw_pkg;
         fw_output #(bit [4:0])  ev_dw;
         fw_output #(bit [27:0]) ev_nxt;
         fw_output #(bit)        ev_wb, ev_wnd;
-        fw_from_sync #(eng_start_t) starts;
+        fw_from_sync_held #(eng_start_t) starts;  // run() reads it in place
         fw_to_sync   #(eng_ev_t)    evs;
         fw_from_sync #(bit)         nds;
         // 0 idle, 1 running, 2 done (one clock), 3 size write-back: the
@@ -708,22 +726,16 @@ package wb_dma_fw_pkg;
         // at the interrupt then misses the write's ack)
         bit [1:0] st;
         bit       wnd;  // nd at the chunk end, held over the write-back
+        bit       ndp;  // wnd not given yet (nds has no room)
         bit [1:0] cur;  // channel taken at the start
+        bit       sg;   // its settings not given yet (c_st follows ch)
 
         virtual function void build();
             m0 = fw_port #(wb_api_t)::create("m0", this);
             m1 = fw_port #(wb_api_t)::create("m1", this);
             go      = fw_input  #(bit)       ::create("go", this);
-            c_adr0  = fw_input  #(bit [29:0])::create("c_adr0", this);
-            c_adr1  = fw_input  #(bit [29:0])::create("c_adr1", this);
-            c_am0   = fw_input  #(bit [27:0])::create("c_am0", this);
-            c_am1   = fw_input  #(bit [27:0])::create("c_am1", this);
-            c_sz    = fw_input  #(bit [11:0])::create("c_sz", this);
-            c_chk   = fw_input  #(bit [8:0]) ::create("c_chk", this);
-            c_csr   = fw_input  #(bit [8:0]) ::create("c_csr", this);
+            c_st    = fw_input  #(eng_start_t)::create("c_st", this);
             c_ch    = fw_input  #(bit [1:0]) ::create("c_ch", this);
-            c_ld    = fw_input  #(bit)       ::create("c_ld", this);
-            c_ptr   = fw_input  #(bit [27:0])::create("c_ptr", this);
             e_nd    = fw_input  #(bit)       ::create("e_nd", this);
             busy    = fw_output #(bit)       ::create("busy", this);
             ch      = fw_output #(bit [1:0]) ::create("ch", this);
@@ -739,7 +751,7 @@ package wb_dma_fw_pkg;
             ev_wnd  = fw_output #(bit)       ::create("ev_wnd", this);
             ev_dw   = fw_output #(bit [4:0]) ::create("ev_dw", this);
             ev_nxt  = fw_output #(bit [27:0])::create("ev_nxt", this);
-            starts  = fw_from_sync #(eng_start_t)::create("starts", this);
+            starts  = fw_from_sync_held #(eng_start_t)::create("starts", this);
             evs     = fw_to_sync   #(eng_ev_t)   ::create("evs", this);
             nds     = fw_from_sync #(bit)        ::create("nds", this);
         endfunction
@@ -747,13 +759,13 @@ package wb_dma_fw_pkg;
         virtual function void reset_state();
             st = 2'd0;
             cur = 2'd0;
+            sg = 1'b0;
             wnd = 1'b0;
+            ndp = 1'b0;
         endfunction
 
         virtual function void step();
-            eng_start_t s;
             eng_ev_t e;
-            bit [8:0] c = c_csr.read();
             bit v = 1'b0;
             // (no `'0`: FW-E-PROC "UnbasedUnsizedIntegerLiteral")
             e.adr0 = 30'h0;
@@ -770,33 +782,32 @@ package wb_dma_fw_pkg;
             e.ab = 1'b0;
             if (st == 2'd2) st = 2'd0;
             else if (st == 2'd1 || st == 2'd3) begin
-                if (evs.valid()) begin
+                // a give fails while the crossing has no room: kept and
+                // given again (the lowering may make room only while a get
+                // waits, S2 rule 1)
+                if (sg) begin
+                    // held: regs_c keeps the channel's settings on c_st
+                    // while busy (muxed by ch, so not by the arbiter's pick)
+                    if (starts.give(c_st.read())) sg = 1'b0;
+                end
+                else if (ndp) begin
+                    if (nds.give(wnd)) ndp = 1'b0;
+                end
+                else if (evs.valid()) begin
                     void'(evs.take(e));
                     v = !e.wq;
                     if (e.wq) begin
                         wnd = e_nd.read();
-                        void'(nds.give(wnd));
+                        ndp = 1'b1;
+                        if (nds.give(wnd)) ndp = 1'b0;
                         st = 2'd3;
                     end
                     else if (e.last) st = 2'd2;
                 end
             end
             else if (go.read()) begin
-                s.adr0 = c_adr0.read();
-                s.adr1 = c_adr1.read();
-                s.am0 = c_am0.read();
-                s.am1 = c_am1.read();
-                s.sz = c_sz.read();
-                s.chk = c_chk.read();
-                s.dst_sel = c[1];
-                s.src_sel = c[2];
-                s.inc_dst = c[3];
-                s.inc_src = c[4];
-                s.ld = c_ld.read();
-                s.ptr = c_ptr.read();
-                s.wrb = c[7] && c[8];
-                void'(starts.give(s));
                 cur = c_ch.read();
+                sg = 1'b1;
                 st = 2'd1;
             end
             busy.write(st == 2'd1 || st == 2'd3);
@@ -826,6 +837,9 @@ package wb_dma_fw_pkg;
             bit        rer;   // the read ended in err
             bit        n;
             bit [8:0]  cnt;   // words left in the chunk (wb_dma_de.v chunk_cnt)
+            // the descriptor overrides these four; s is a view of regs_c's
+            // settings (held crossing), only read, until done()
+            bit        inc_src, inc_dst, src_sel, dst_sel;
             // one word per pass; a new start is taken after a chunk end
             // (a nested `while` fails to lower: "a loop that never waits")
             e.last = 1'b1;
@@ -839,6 +853,10 @@ package wb_dma_fw_pkg;
                     e.adr1 = s.adr1;
                     e.sz = s.sz;
                     cnt = s.chk;
+                    inc_src = s.inc_src;
+                    inc_dst = s.inc_dst;
+                    src_sel = s.src_sel;
+                    dst_sel = s.dst_sel;
                     e.ld = 1'b0;
                     if (s.ld) begin
                         // descriptor: word0 {EOL, CSR[4:1], TXSZ}, ADR0,
@@ -852,10 +870,10 @@ package wb_dma_fw_pkg;
                         e.nxt = x[31:4];
                         e.sz = d[11:0];
                         e.dw = d[20:16];
-                        s.inc_src = d[19];
-                        s.inc_dst = d[18];
-                        s.src_sel = d[17];
-                        s.dst_sel = d[16];
+                        inc_src = d[19];
+                        inc_dst = d[18];
+                        src_sel = d[17];
+                        dst_sel = d[16];
                         e.ld = 1'b1;
                         e.last = 1'b0;
                         e.done = 1'b0;
@@ -866,19 +884,19 @@ package wb_dma_fw_pkg;
                         e.ld = 1'b0;
                     end
                 end
-                if (s.src_sel) i1.access({e.adr0, 2'b0}, 32'h0, 4'hf, 1'b0, d, er);
+                if (src_sel) i1.access({e.adr0, 2'b0}, 32'h0, 4'hf, 1'b0, d, er);
                 else           i0.access({e.adr0, 2'b0}, 32'h0, 4'hf, 1'b0, d, er);
                 rer = er;
                 if (!er) begin
-                    if (s.dst_sel) i1.access({e.adr1, 2'b0}, d, 4'hf, 1'b1, x, er);
+                    if (dst_sel) i1.access({e.adr1, 2'b0}, d, 4'hf, 1'b1, x, er);
                     else           i0.access({e.adr1, 2'b0}, d, 4'hf, 1'b1, x, er);
                 end
                 // after an err ADR0 counts the reads acked, ADR1 the writes
                 // acked, TXSZ the words started (D26)
-                if (s.inc_src && !rer)
+                if (inc_src && !rer)
                     e.adr0 = ((e.adr0 + 30'd1) & {s.am0, 2'b11})
                              | (e.adr0 & ~{s.am0, 2'b11});
-                if (s.inc_dst && !er)
+                if (inc_dst && !er)
                     e.adr1 = ((e.adr1 + 30'd1) & {s.am1, 2'b11})
                              | (e.adr1 & ~{s.am1, 2'b11});
                 e.sz = e.sz - 12'd1;
@@ -896,23 +914,20 @@ package wb_dma_fw_pkg;
                     evs.put(e);
                     e.fin = 1'b0;
                 end
+                if (e.last) starts.done();  // the channel's settings may change
             end
         endtask
     endclass
 
     // ENG_MODE=overlap (hw-architecture.md "three processes"): rd_c reads
     // ahead into a buffer of DEPTH (BUF_DEPTH, 1-16) words while wr_c writes. One entry of
-    // the buffer: a word read (or a loaded descriptor, ld) with the
-    // counters after it, so wr_c reports progress as eng_c does.
+    // the buffer: a word read, or one word of a loaded descriptor (ld; li
+    // 0..3 = word0, ADR0, ADR1, next). wr_c keeps its own counters and
+    // the command's settings come through its held start (wst).
     typedef struct packed {
         bit [31:0] d;
-        bit [29:0] adr1;              // this word's write address
-        bit [29:0] adr0n, adr1n;      // after it (ld: the descriptor's)
-        bit [11:0] szn;
-        bit [4:0]  dw;                // ld: word0[20:16]
-        bit [27:0] nxt;               // ld: next pointer
-        bit [27:0] ptr;
-        bit        err, last, done, ld, dst, wrb;
+        bit        err, last, ld;
+        bit [1:0]  li;
     } ov_ent_t;
 
     // Reader: per start (given by wr_c's control through strt/sdat), the
@@ -930,10 +945,9 @@ package wb_dma_fw_pkg;
         fw_input  #(bit)         pop;
         fw_output #(bit)         push;
         fw_output #(ov_ent_t)    pdat;
-        fw_from_sync #(eng_start_t) starts;
+        fw_from_sync_held #(eng_start_t) starts;  // wr_c's sr, read in place
         fw_to_sync   #(ov_ent_t)    ents;
-        eng_start_t sp;
-        bit         spv;
+        bit         spv;  // sdat not given to run() yet
         bit [4:0]   cr;
         ov_ent_t    px;   // the entry pushed
 
@@ -945,7 +959,7 @@ package wb_dma_fw_pkg;
             pop  = fw_input  #(bit)        ::create("pop", this);
             push = fw_output #(bit)        ::create("push", this);
             pdat = fw_output #(ov_ent_t)   ::create("pdat", this);
-            starts = fw_from_sync #(eng_start_t)::create("starts", this);
+            starts = fw_from_sync_held #(eng_start_t)::create("starts", this);
             ents   = fw_to_sync   #(ov_ent_t)   ::create("ents", this);
         endfunction
 
@@ -957,13 +971,11 @@ package wb_dma_fw_pkg;
         virtual function void step();
             ov_ent_t x;
             bit pv = 1'b0;
-            if (strt.read()) begin
-                sp = sdat.read();
-                spv = 1'b1;
-            end
-            if (spv && starts.ready()) begin
-                void'(starts.give(sp));
-                spv = 1'b0;
+            // held: wr_c keeps sr on sdat until its next go, which comes
+            // after this chunk's last entry (and so after run()'s done())
+            if (strt.read()) spv = 1'b1;
+            if (spv) begin
+                if (starts.give(sdat.read())) spv = 1'b0;
             end
             if (pop.read()) cr = cr + 5'd1;
             if (cr != 5'd0 && ents.valid()) begin
@@ -984,70 +996,61 @@ package wb_dma_fw_pkg;
             bit [31:0] d;
             bit [31:0] x;
             bit        er;
-            bit [29:0] a0, a1;
+            bit [29:0] a0;
             bit [11:0] sz;
             bit [8:0]  cnt;
+            bit        inc_src, src_sel;  // the descriptor overrides these
             t.last = 1'b1;
             forever begin
                 if (t.last) begin
                     starts.get(s);
                     a0 = s.adr0;
-                    a1 = s.adr1;
                     sz = s.sz;
                     cnt = s.chk;
+                    inc_src = s.inc_src;
+                    src_sel = s.src_sel;
                     if (s.ld) begin
-                        // as eng_c.run: word0, ADR0, ADR1, next on m0
-                        i0.access({s.ptr, 4'h0}, 32'h0, 4'hf, 1'b0, d, er);
-                        i0.access({s.ptr, 4'h4}, 32'h0, 4'hf, 1'b0, x, er);
-                        a0 = x[31:2];
-                        i0.access({s.ptr, 4'h8}, 32'h0, 4'hf, 1'b0, x, er);
-                        a1 = x[31:2];
-                        i0.access({s.ptr, 4'hc}, 32'h0, 4'hf, 1'b0, x, er);
-                        t.nxt = x[31:4];
-                        sz = d[11:0];
-                        t.dw = d[20:16];
-                        s.inc_src = d[19];
-                        s.inc_dst = d[18];
-                        s.src_sel = d[17];
-                        s.dst_sel = d[16];
-                        t.d = 32'h0;
-                        t.adr1 = a1;
-                        t.adr0n = a0;
-                        t.adr1n = a1;
-                        t.szn = sz;
-                        t.ptr = s.ptr;
+                        // as eng_c.run: word0, ADR0, ADR1, next on m0,
+                        // each passed on raw to wr_c
                         t.err = 1'b0;
                         t.last = 1'b0;
-                        t.done = 1'b0;
                         t.ld = 1'b1;
-                        t.dst = s.dst_sel;
-                        t.wrb = 1'b0;
+                        i0.access({s.ptr, 4'h0}, 32'h0, 4'hf, 1'b0, d, er);
+                        t.d = d;
+                        t.li = 2'd0;
                         ents.put(t);
+                        i0.access({s.ptr, 4'h4}, 32'h0, 4'hf, 1'b0, x, er);
+                        a0 = x[31:2];
+                        t.d = x;
+                        t.li = 2'd1;
+                        ents.put(t);
+                        i0.access({s.ptr, 4'h8}, 32'h0, 4'hf, 1'b0, x, er);
+                        t.d = x;
+                        t.li = 2'd2;
+                        ents.put(t);
+                        i0.access({s.ptr, 4'hc}, 32'h0, 4'hf, 1'b0, x, er);
+                        t.d = x;
+                        t.li = 2'd3;
+                        ents.put(t);
+                        sz = d[11:0];
+                        inc_src = d[19];
+                        src_sel = d[17];
                     end
                 end
-                if (s.src_sel) i1.access({a0, 2'b0}, 32'h0, 4'hf, 1'b0, d, er);
+                if (src_sel) i1.access({a0, 2'b0}, 32'h0, 4'hf, 1'b0, d, er);
                 else           i0.access({a0, 2'b0}, 32'h0, 4'hf, 1'b0, d, er);
-                t.adr1 = a1;
-                // D26: ADR0 steps on a good read; ADR1 on a good write, so
-                // after a read err adr1n is not stepped
-                if (s.inc_src && !er)
+                // D26: ADR0 steps on a good read
+                if (inc_src && !er)
                     a0 = ((a0 + 30'd1) & {s.am0, 2'b11}) | (a0 & ~{s.am0, 2'b11});
-                if (s.inc_dst && !er)
-                    a1 = ((a1 + 30'd1) & {s.am1, 2'b11}) | (a1 & ~{s.am1, 2'b11});
                 sz = sz - 12'd1;
                 cnt = cnt - 9'd1;
                 t.d = d;
-                t.adr0n = a0;
-                t.adr1n = a1;
-                t.szn = sz;
-                t.ptr = s.ptr;
                 t.err = er;
-                t.done = er || (sz == 12'h0);
-                t.last = t.done || (s.chk != 9'h0 && cnt == 9'h0);
+                t.last = er || (sz == 12'h0) || (s.chk != 9'h0 && cnt == 9'h0);
                 t.ld = 1'b0;
-                t.dst = s.dst_sel;
-                t.wrb = s.wrb;
+                t.li = 2'd0;
                 ents.put(t);
+                if (t.last) starts.done();  // sr may change (wr_c's next go)
             end
         endtask
     endclass
@@ -1093,10 +1096,13 @@ package wb_dma_fw_pkg;
         fw_from_sync #(ov_ent_t) ents;
         fw_to_sync   #(eng_ev_t) evs;
         fw_from_sync #(bit)      nds;
+        fw_from_sync_held #(eng_start_t) wst;  // sr to run(), read in place
         bit [1:0] st;   // as eng_c.st
         bit       wnd;
+        bit       ndp;  // wnd not given yet (as eng_c.ndp)
         bit [1:0] cur;
-        eng_start_t sr; // the start handed to rd_c
+        eng_start_t sr; // the start handed to rd_c (and run(), held)
+        bit       sg;   // sr not given to run() yet
         bit       wab;  // ab raised until the chunk's err event
         ov_ent_t  q[DEPTH];
         bit [3:0] rp, wp;
@@ -1140,12 +1146,15 @@ package wb_dma_fw_pkg;
             ents    = fw_from_sync #(ov_ent_t)::create("ents", this);
             evs     = fw_to_sync   #(eng_ev_t)::create("evs", this);
             nds     = fw_from_sync #(bit)     ::create("nds", this);
+            wst     = fw_from_sync_held #(eng_start_t)::create("wst", this);
         endfunction
 
         virtual function void reset_state();
             st = 2'd0;
             cur = 2'd0;
             wnd = 1'b0;
+            ndp = 1'b0;
+            sg = 1'b0;
             wab = 1'b0;
             rp = 4'd0;
             wp = 4'd0;
@@ -1185,13 +1194,21 @@ package wb_dma_fw_pkg;
             end
             if (st == 2'd2) st = 2'd0;
             else if (st == 2'd1 || st == 2'd3) begin
-                if (evs.valid()) begin
+                // held: sr stays until the next go (after this chunk's end)
+                if (sg) begin
+                    if (wst.give(sr)) sg = 1'b0;
+                end
+                else if (ndp) begin
+                    if (nds.give(wnd)) ndp = 1'b0;
+                end
+                else if (evs.valid()) begin
                     void'(evs.take(e));
                     v = !e.wq && !e.ab;
                     if (e.ab) wab = 1'b1;
                     else if (e.wq) begin
                         wnd = e_nd.read();
-                        void'(nds.give(wnd));
+                        ndp = 1'b1;
+                        if (nds.give(wnd)) ndp = 1'b0;
                         st = 2'd3;
                     end
                     else if (e.last) begin
@@ -1216,6 +1233,7 @@ package wb_dma_fw_pkg;
                 s.wrb = c[7] && c[8];
                 sr = s;  // whole: a step may not write a field of a struct field
                 sv = 1'b1;
+                sg = 1'b1;
                 cur = c_ch.read();
                 st = 2'd1;
             end
@@ -1244,45 +1262,79 @@ package wb_dma_fw_pkg;
             wb_api_t i1 = m1.get_if();
             ov_ent_t t;
             eng_ev_t e;
+            eng_start_t s;
             bit [31:0] x;
             bit        er;
             bit        n;
             bit        drop;  // after a write err: entries to the chunk's last
+            bit        nc;    // next entry starts a chunk
+            // own counters, stepped as rd_c steps them (D26: on the read)
+            bit [29:0] a0, a1;
+            bit [11:0] sz;
+            bit        inc_src, inc_dst, dst;  // the descriptor overrides these
             e.last = 1'b0;
             e.wq = 1'b0;
             e.fin = 1'b0;
             e.ab = 1'b0;
             drop = 1'b0;
+            nc = 1'b1;
             forever begin
+                if (nc) begin
+                    wst.get(s);
+                    a0 = s.adr0;
+                    a1 = s.adr1;
+                    sz = s.sz;
+                    inc_src = s.inc_src;
+                    inc_dst = s.inc_dst;
+                    dst = s.dst_sel;
+                    nc = 1'b0;
+                end
                 ents.get(t);
                 if (t.ld) begin
-                    e.adr0 = t.adr0n;
-                    e.adr1 = t.adr1n;
-                    e.sz = t.szn;
-                    e.dw = t.dw;
-                    e.nxt = t.nxt;
-                    e.ld = 1'b1;
-                    e.last = 1'b0;
-                    e.done = 1'b0;
-                    e.err = 1'b0;
-                    evs.put(e);
-                    e.ld = 1'b0;
+                    // the descriptor, one word per entry (li)
+                    if (t.li == 2'd0) begin
+                        sz = t.d[11:0];
+                        e.dw = t.d[20:16];
+                        inc_src = t.d[19];
+                        inc_dst = t.d[18];
+                        dst = t.d[16];
+                    end
+                    if (t.li == 2'd1) a0 = t.d[31:2];
+                    if (t.li == 2'd2) a1 = t.d[31:2];
+                    if (t.li == 2'd3) begin
+                        e.nxt = t.d[31:4];
+                        e.adr0 = a0;
+                        e.adr1 = a1;
+                        e.sz = sz;
+                        e.ld = 1'b1;
+                        e.last = 1'b0;
+                        e.done = 1'b0;
+                        e.err = 1'b0;
+                        evs.put(e);
+                        e.ld = 1'b0;
+                    end
+                    else fw_clock_domain::tick(this);  // a loop must wait
                 end
                 else begin
                     if (!drop) begin
                         er = 1'b0;
                         if (!t.err) begin
-                            if (t.dst) i1.access({t.adr1, 2'b0}, t.d, 4'hf, 1'b1, x, er);
-                            else       i0.access({t.adr1, 2'b0}, t.d, 4'hf, 1'b1, x, er);
+                            if (dst) i1.access({a1, 2'b0}, t.d, 4'hf, 1'b1, x, er);
+                            else     i0.access({a1, 2'b0}, t.d, 4'hf, 1'b1, x, er);
                         end
                         else fw_clock_domain::tick(this);  // no write: still a cycle (a loop must wait)
-                        e.adr0 = t.adr0n;
-                        // (no ?: in run(): FW-E-EMIT-RUN ExprIfExp)
-                        if (er) e.adr1 = t.adr1;
-                        else    e.adr1 = t.adr1n;
-                        e.sz = t.szn;
+                        if (inc_src && !t.err)
+                            a0 = ((a0 + 30'd1) & {s.am0, 2'b11}) | (a0 & ~{s.am0, 2'b11});
+                        // ADR1 steps on a good write (not after a write
+                        // err: the chunk ends there)
+                        if (inc_dst && !t.err && !er)
+                            a1 = ((a1 + 30'd1) & {s.am1, 2'b11}) | (a1 & ~{s.am1, 2'b11});
+                        sz = sz - 12'd1;
+                        e.adr0 = a0;
+                        e.adr1 = a1;
+                        e.sz = sz;
                         e.err = t.err || er;
-                        e.done = t.done || er;
+                        e.done = t.err || er || (sz == 12'h0);
                         e.last = t.last || er;
                         if (er && !t.last) begin
                             e.ab = 1'b1;
@@ -1296,16 +1348,18 @@ package wb_dma_fw_pkg;
                         fw_clock_domain::tick(this);
                     end
                     if (e.last && !drop) begin
-                        e.wq = t.wrb;
+                        e.wq = s.wrb;
                         evs.put(e);
                         if (e.wq) begin
                             nds.get(n);
-                            if (n) i0.access({t.ptr, 4'h0}, {20'h0, e.sz}, 4'hf, 1'b1, x, er);
+                            if (n) i0.access({s.ptr, 4'h0}, {20'h0, e.sz}, 4'hf, 1'b1, x, er);
                             e.wq = 1'b0;
                             e.fin = 1'b1;
                             evs.put(e);
                             e.fin = 1'b0;
                         end
+                        wst.done();  // sr may change (next go)
+                        nc = 1'b1;
                     end
                 end
             end
@@ -1569,16 +1623,8 @@ package wb_dma_fw_pkg;
             // pass-through, wbm1 the WB1 ones with wbs0's
             eng.m0.connect(wbm0.t);
             eng.go.connect(regs.go);
-            eng.c_adr0.connect(regs.c_adr0);
-            eng.c_adr1.connect(regs.c_adr1);
-            eng.c_am0.connect(regs.c_am0);
-            eng.c_am1.connect(regs.c_am1);
-            eng.c_sz.connect(regs.c_sz);
-            eng.c_chk.connect(regs.c_chk);
-            eng.c_csr.connect(regs.c_csr);
+            eng.c_st.connect(regs.c_st);
             eng.c_ch.connect(regs.c_ch);
-            eng.c_ld.connect(regs.c_ld);
-            eng.c_ptr.connect(regs.c_ptr);
             eng.e_nd.connect(regs.e_nd);
             regs.e_ch.connect(eng.ch);
             regs.busy.connect(eng.busy);
